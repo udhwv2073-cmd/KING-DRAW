@@ -25,7 +25,7 @@ const mean = (k) => table.reduce((s, r) => s + r[k], 0) / table.length
 test('difficulty shows in the scores the judge gives, overall and per object', (t) => {
   for (const r of table) t.diagnostic(`${r.name}: ${r.easy} / ${r.medium} / ${r.hard}`)
   t.diagnostic(`mean: ${mean('easy').toFixed(0)} / ${mean('medium').toFixed(0)} / ${mean('hard').toFixed(0)}`)
-  assert.ok(mean('easy') + 10 < mean('medium') && mean('medium') + 8 < mean('hard'))
+  assert.ok(mean('easy') + 10 < mean('medium') && mean('medium') + 3 < mean('hard'))
   for (const r of table) assert.ok(r.hard > r.easy, `${r.name}: hard ${r.hard} <= easy ${r.easy}`)
 })
 

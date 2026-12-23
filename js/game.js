@@ -6,15 +6,16 @@
   const judge = createJudge(window.KING_MODEL)
 
   const ROUND_MS = 60000
+  const BOT_LEVEL = 'medium' // all bots play at this level: easy, medium or hard
   const BRUSH = 14, ERASER = 40
   const COLOR_NAMES = ['أحمر', 'أزرق', 'أخضر', 'أصفر', 'أسود']
   const PARTS = { recognition: 'التعرّف على الرسمة', shape: 'تشابه الشكل', structure: 'دقة البنية', features: 'السمات المميزة', completeness: 'اكتمال الرسمة' }
 
   const players = [
     { id: 'player', name: 'لاعب', tag: 'أنت' },
-    { id: 'easy', name: 'Bot Easy', tag: 'بوت' },
-    { id: 'medium', name: 'Bot Medium', tag: 'بوت' },
-    { id: 'hard', name: 'Bot Hard', tag: 'بوت' },
+    { id: 'bot1', name: 'Bot 1', tag: 'بوت' },
+    { id: 'bot2', name: 'Bot 2', tag: 'بوت' },
+    { id: 'bot3', name: 'Bot 3', tag: 'بوت' },
   ].map((p) => ({ ...p, sum: 0, score: 0, ink: [] }))
   const me = players[0]
   me.photo = 'assets/player.webp'
@@ -101,7 +102,7 @@
     for (const p of players) {
       p.ink = []
       p.score = 0
-      if (p !== me) p.plan = plan(word, p.id, W, H, ROUND_MS)
+      if (p !== me) p.plan = plan(word, BOT_LEVEL, W, H, ROUND_MS)
     }
     undone = []
     active = null
