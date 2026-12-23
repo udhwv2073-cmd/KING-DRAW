@@ -98,12 +98,26 @@ h2 img { height: 4rem; }
 .finish svg { width: 3.6rem; }
 .finish:not(:disabled):hover, .go:hover { filter: brightness(1.120); }
 
+/* player name and photo: start screen, then profile menu */
+.who-am-i { display: grid; gap: 1.6rem; justify-items: center; }
+.photo { position: relative; display: grid; justify-items: center; gap: .6rem; cursor: pointer; font-size: 2.2rem; color: #ffd21f; }
+.photo img { width: 13rem; height: 13rem; border-radius: 50%; border: .4rem solid #fff; }
+.photo:hover img { border-color: #ffd21f; }
+.photo:focus-within { outline: .4rem solid #ffd83b; outline-offset: .4rem; border-radius: 2rem; }
+.photo input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 0; }
+.name-field { width: 100%; text-align: center; }
+.name-form .name-field input, .start .name-field input { display: block; margin-top: .6rem; text-align: center; }
+.start form { width: 44rem; max-width: 100%; margin: 0 auto; }
+.start .name-field input { width: 100%; padding: 1.2rem; border: 0; border-radius: 1.4rem; background: #fff; color: #06123f; font-size: max(2.8rem, 16px); }
+.start .go { margin-top: 2.4rem; }
+#photoError { margin: 0; font-size: 2rem; color: #ffb3ad; }
+
 /* overlays */
 .overlay { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; overflow: auto; padding: 2rem; background: #030a2ed0; }
 .card { text-align: center; border-radius: 3.2rem; padding: 4rem; background: linear-gradient(#12309a, #07144a); border: .4rem solid #ffd21f; box-shadow: 0 0 5rem #ffd21f66; }
-.start img { width: 16rem; }
+.start > img { width: 12rem; }
 .start h1 { font-size: 9rem; font-weight: 900; line-height: 1.200; color: #ffd21f; }
-.start p { font-size: 3rem; margin: 1rem 0 3rem; }
+.start > p { font-size: 2.6rem; margin: .6rem 0 2rem; }
 .go, .alt { padding: 1.6rem 5rem 1.2rem; border-radius: 2rem; font-size: 3.2rem; background: linear-gradient(#ffd93b, #ffa800); color: #1b1200; }
 .alt { background: #1a37a8; color: #fff; }
 .results { width: min(150rem, 100%); padding: 2.6rem 3rem; }
@@ -173,7 +187,7 @@ h2 img { height: 4rem; }
   .tips p { width: 24rem; }
   .overlay { padding: 1rem; }
   .start h1 { font-size: 7rem; }
-  .start p { font-size: 2.4rem; }
+  .start > p { font-size: 2.4rem; }
   #winner { font-size: 3.8rem; }
   .results { padding: 1.6rem; }
   #ranking { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
@@ -215,6 +229,7 @@ h2 img { height: 4rem; }
   .finish { grid-area: 3 / 3 / 4 / 4; font-size: 1.9rem; }
   .card { padding: 2rem 4rem; }
   .results { width: 122rem; }
-  .start img { width: 9rem; }
+  .start > img, .start > p { display: none; }
+  .photo img { width: 9rem; height: 9rem; }
   .start h1 { font-size: 6rem; }
 }

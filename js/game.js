@@ -11,13 +11,19 @@
   const PARTS = { recognition: 'التعرّف على الرسمة', shape: 'تشابه الشكل', structure: 'دقة البنية', features: 'السمات المميزة', completeness: 'اكتمال الرسمة' }
 
   const players = [
-    { id: 'player', name: 'Rashid', tag: 'أنت' },
+    { id: 'player', name: 'لاعب', tag: 'أنت' },
     { id: 'easy', name: 'Bot Easy', tag: 'بوت' },
     { id: 'medium', name: 'Bot Medium', tag: 'بوت' },
     { id: 'hard', name: 'Bot Hard', tag: 'بوت' },
   ].map((p) => ({ ...p, sum: 0, score: 0, ink: [] }))
   const me = players[0]
-  try { me.name = localStorage.getItem('kingDrawName') || me.name } catch { /* storage blocked: keep the default */ }
+  me.photo = 'assets/player.webp'
+  let savedName = ''
+  try {
+    savedName = localStorage.getItem('kingDrawName') || ''
+    me.name = savedName || me.name
+    me.photo = localStorage.getItem('kingDrawPhoto') || me.photo
+  } catch { /* storage blocked: keep the defaults */ }
 
   let W = 924, H = 442 // canvas units of the current round
   let word = '', bag = [], round = 0, drawing = false, endAt = 0, ticks = 0
@@ -54,7 +60,7 @@
 
   // ---- lists ----
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n }
-  const img = (name, cls = '') => { const n = el('img', cls); n.src = `assets/${name}.webp`; n.alt = ''; return n }
+  const img = (name, cls = '') => { const n = el('img', cls); n.src = name === me.id ? me.photo : `assets/${name}.webp`; n.alt = ''; return n }
 
   function showPlayers() {
     const top = Math.max(...players.map((p) => p.sum))
@@ -66,6 +72,7 @@
       return li
     }))
     document.querySelector('.myName').textContent = me.name
+    document.querySelectorAll('.myPhoto').forEach((n) => { n.src = me.photo })
   }
 
   for (const p of players) {
@@ -221,18 +228,37 @@
   $('undo').onclick = edit(() => { if (me.ink.length) undone.push(me.ink.pop()) })
   $('redo').onclick = edit(() => { if (undone.length) me.ink.push(undone.pop()) })
   $('finish').onclick = endRound
-  $('startBtn').onclick = $('nextBtn').onclick = startRound
+  $('nextBtn').onclick = startRound
   $('newBtn').onclick = () => { players.forEach((p) => { p.sum = 0 }); round = 0; bag = []; startRound() }
 
   const toggleName = (open) => { $('nameForm').hidden = !open; $('profile').setAttribute('aria-expanded', open) }
   $('profile').onclick = () => { toggleName($('nameForm').hidden); $('nameInput').value = me.name; if (!$('nameForm').hidden) $('nameInput').select() }
-  $('nameForm').onsubmit = (e) => {
+  const store = (key, value) => { try { localStorage.setItem(key, value) } catch { /* storage blocked: lasts for this visit */ } }
+  function saveName(e) {
     e.preventDefault()
-    me.name = $('nameInput').value.trim() || me.name
-    try { localStorage.setItem('kingDrawName', me.name) } catch { /* storage blocked: name lasts for this visit */ }
+    me.name = $('nameInput').value.trim()
+    store('kingDrawName', me.name)
     toggleName(false)
     showPlayers()
     showLive()
+  }
+  $('nameForm').onsubmit = saveName
+  $('startForm').onsubmit = (e) => { saveName(e); $('nameForm').prepend($('who')); startRound() }
+
+  // The photo is cropped to a small square and stays on this device.
+  $('photoInput').onchange = async () => {
+    const file = $('photoInput').files[0]
+    if (!file) return
+    $('photoError').hidden = true
+    try {
+      const pic = await createImageBitmap(file), side = Math.min(pic.width, pic.height), c = el('canvas')
+      c.width = c.height = 200
+      c.getContext('2d').drawImage(pic, (pic.width - side) / 2, (pic.height - side) / 2, side, side, 0, 0, 200, 200)
+      me.photo = c.toDataURL('image/webp', 0.85)
+      store('kingDrawPhoto', me.photo)
+      showPlayers()
+    } catch { $('photoError').hidden = false }
+    $('photoInput').value = ''
   }
 
   pick('brush')
@@ -240,5 +266,6 @@
   showLive()
   repaint()
   $('app').inert = true
-  $('startBtn').focus()
+  $('nameInput').value = savedName
+  $('nameInput').focus()
 }

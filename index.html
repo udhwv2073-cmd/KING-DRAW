@@ -21,12 +21,10 @@
       </nav>
       <div class="brand">Alking.ai</div>
       <button id="profile" class="profile" type="button" aria-expanded="false" aria-controls="nameForm">
-        <img src="assets/player.webp" alt=""><span class="myName"></span>
+        <img class="myPhoto" src="assets/player.webp" alt=""><span class="myName"></span>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 8 7 7 7-7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
       <form id="nameForm" class="name-form" dir="rtl" hidden>
-        <label for="nameInput">اسم اللاعب</label>
-        <input id="nameInput" maxlength="14" required autocomplete="nickname" dir="auto">
         <button type="submit">حفظ</button>
       </form>
     </header>
@@ -94,7 +92,21 @@
       <img src="assets/crown.webp" alt="">
       <h1 id="startTitle" dir="ltr">KING DRAW</h1>
       <p>تحدٍّ واحد، والجميع يرسم خلال 60 ثانية.<br>الذكاء الاصطناعي يقيّم، والرسمة الأدق تفوز.</p>
-      <button id="startBtn" class="go" type="button">ابدأ اللعب</button>
+      <form id="startForm">
+        <!-- moves to the profile menu once the game starts -->
+        <div id="who" class="who-am-i">
+          <label class="photo">
+            <img class="myPhoto" src="assets/player.webp" alt="">
+            <span>اختر صورتك</span>
+            <input id="photoInput" type="file" accept="image/*">
+          </label>
+          <label class="name-field">اكتب اسمك
+            <input id="nameInput" maxlength="14" required pattern=".*\S.*" title="اكتب اسمك" autocomplete="nickname" dir="auto">
+          </label>
+          <p id="photoError" role="alert" hidden>تعذّر فتح هذه الصورة، جرّب صورة أخرى.</p>
+        </div>
+        <button id="startBtn" class="go" type="submit">ابدأ اللعب</button>
+      </form>
     </div>
   </div>
 
