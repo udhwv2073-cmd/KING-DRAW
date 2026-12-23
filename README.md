@@ -6,7 +6,9 @@
 
 **تحدٍّ واحد · الجميع يرسم · الذكاء الاصطناعي يقيّم · الرسمة الأدق تفوز**
 
-لعبة مسابقة رسم من **KING GAME** · Alking.ai
+لعبة مسابقة رسم من **[KING GAME](https://kinggame.dpdns.org/)** · Alking.ai
+
+### [🌐 زر موقع KING GAME: kinggame.dpdns.org](https://kinggame.dpdns.org/)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-ffd21f?style=for-the-badge&labelColor=06123f)](LICENSE)
 ![HTML5 Canvas](https://img.shields.io/badge/HTML5-Canvas-1469ff?style=for-the-badge&labelColor=06123f)
