@@ -1,0 +1,66 @@
+apple
+house
+tree
+car
+fish
+cat
+sun
+flower
+star
+umbrella
+ice cream
+sailboat
+coffee cup
+key
+butterfly
+clock
+mushroom
+snowman
+airplane
+hot air balloon
+pear
+onion
+strawberry
+barn
+castle
+broccoli
+truck
+bus
+shark
+whale
+dog
+bear
+rabbit
+circle
+hexagon
+lightning
+diamond
+lollipop
+cake
+mug
+hammer
+shovel
+bee
+bird
+moon
+cloud
+hat
+light bulb
+donut
+square
+triangle
+line
+squiggle
+zigzag
+smiley face
+pizza
+wheel
+cactus
+leaf
+carrot
+banana
+spoon
+book
+envelope
+tent
+spider

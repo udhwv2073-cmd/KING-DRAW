@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#06123f">
+  <title>KING DRAW | KING GAME</title>
+  <meta name="description" content="تحدٍّ واحد، الجميع يرسم، والذكاء الاصطناعي يقيّم. الرسمة الأدق تفوز.">
+  <link rel="icon" href="assets/crown.webp">
+  <link rel="stylesheet" href="assets/fonts/fonts.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app">
+    <header class="top" dir="ltr">
+      <div class="logo"><img src="assets/crown.webp" alt=""><span>KING GAME</span></div>
+      <nav aria-label="موقع KING GAME">
+        <a href="https://kinggame.dpdns.org/" target="_top">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 1 12h3v9h6v-6h4v6h6v-9h3z"/></svg><span>الرئيسية</span></a>
+        <a href="https://kinggame.dpdns.org/#/stats" target="_top"><img src="assets/trophy.webp" alt=""><span>الترتيب</span></a>
+      </nav>
+      <div class="brand">Alking.ai</div>
+      <button id="profile" class="profile" type="button" aria-expanded="false" aria-controls="nameForm">
+        <img src="assets/player.webp" alt=""><span class="myName"></span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 8 7 7 7-7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <form id="nameForm" class="name-form" dir="rtl" hidden>
+        <label for="nameInput">اسم اللاعب</label>
+        <input id="nameInput" maxlength="14" required autocomplete="nickname" dir="auto">
+        <button type="submit">حفظ</button>
+      </form>
+    </header>
+
+    <main class="stage" dir="ltr">
+      <section class="task" dir="rtl">
+        <img src="assets/palette.webp" alt="">
+        <div>
+          <h1>ارسم: <b id="word">…</b></h1>
+          <p>لديك <b>60</b> ثانية لرسم الكلمة المطلوبة</p>
+        </div>
+      </section>
+
+      <div id="timer" class="timer" role="timer">
+        <img src="assets/watch.webp" alt="">
+        <div><b id="seconds">60</b><span>ثانية</span></div>
+      </div>
+
+      <section class="players">
+        <h2 dir="rtl">المتسابقون <img src="assets/trophy.webp" alt=""></h2>
+        <ol id="players"></ol>
+      </section>
+
+      <section class="board">
+        <canvas id="canvas" aria-label="لوحة الرسم"></canvas>
+        <div class="tools" role="toolbar" aria-label="أدوات الرسم">
+          <div id="colors" class="group"></div>
+          <div class="group">
+            <button id="brush" type="button" aria-label="فرشاة" title="فرشاة">
+              <svg viewBox="0 0 32 32"><path d="m4 28 2-8L21 5l6 6-15 15z" fill="#ffb01f"/><path d="m21 5 2.500-2.500a2 2 0 0 1 3 0l3 3a2 2 0 0 1 0 3L27 11z" fill="#ff7d8b"/><path d="m4 28 2-8 6 6z" fill="#ffe3bd"/><path d="m4 28 .8-3.200L7.200 27.200z" fill="#222"/></svg></button>
+            <button id="eraser" type="button" aria-label="ممحاة" title="ممحاة">
+              <svg viewBox="0 0 32 32"><path d="M18 4 29 13 19 25 8 16z" fill="#fff"/><path d="m7 17 11 9-2 2H9l-6-5z" fill="#c9d4f5"/></svg></button>
+            <button id="clear" type="button" aria-label="مسح اللوحة" title="مسح اللوحة">
+              <svg viewBox="0 0 32 32" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h22M12 8V4h8v4M8 8l1 20h14l1-20M13 14v9M19 14v9"/></svg></button>
+          </div>
+          <div class="group">
+            <button id="undo" type="button" aria-label="تراجع" title="تراجع">
+              <svg viewBox="0 0 32 32" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 5 11l6 6M5 11h14a7 7 0 0 1 0 15h-6"/></svg></button>
+            <button id="redo" type="button" aria-label="إعادة" title="إعادة">
+              <svg viewBox="0 0 32 32" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m21 5 6 6-6 6M27 11H13a7 7 0 0 0 0 15h6"/></svg></button>
+          </div>
+        </div>
+      </section>
+
+      <section class="live">
+        <h2 dir="rtl">النتائج الحالية <img src="assets/star.webp" alt=""></h2>
+        <ol id="live"></ol>
+      </section>
+
+      <aside class="tips" dir="rtl">
+        <img class="king" src="assets/king.webp" alt="">
+        <div><h2><img src="assets/bulb.webp" alt=""> نصائح للفوز</h2><p>ارسم بوضوح وركز على تفاصيل الكلمة!</p></div>
+      </aside>
+
+      <div class="banner" dir="rtl" role="status"><img src="assets/trophy.webp" alt=""><span id="banner">من سيحصل على أعلى تقييم؟</span></div>
+
+      <button id="finish" class="finish" type="button" dir="rtl">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 4v25M5 6c7-4 11 4 21 0v13c-10 4-14-4-21 0" fill="#fff" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        إنهاء الجولة مبكراً</button>
+    </main>
+  </div>
+
+  <div id="start" class="overlay" role="dialog" aria-modal="true" aria-labelledby="startTitle">
+    <div class="card start">
+      <img src="assets/crown.webp" alt="">
+      <h1 id="startTitle" dir="ltr">KING DRAW</h1>
+      <p>تحدٍّ واحد، والجميع يرسم خلال 60 ثانية.<br>الذكاء الاصطناعي يقيّم، والرسمة الأدق تفوز.</p>
+      <button id="startBtn" class="go" type="button">ابدأ اللعب</button>
+    </div>
+  </div>
+
+  <div id="results" class="overlay" role="dialog" aria-modal="true" aria-labelledby="winner" hidden>
+    <div class="card results">
+      <p id="roundTitle"></p>
+      <h1 id="winner"></h1>
+      <ol id="ranking"></ol>
+      <div class="actions">
+        <button id="nextBtn" class="go" type="button">الجولة التالية</button>
+        <button id="newBtn" class="alt" type="button">لعبة جديدة</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/model.js"></script>
+  <script src="js/judge.js"></script>
+  <script src="js/bots.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
