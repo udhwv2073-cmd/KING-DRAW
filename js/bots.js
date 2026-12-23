@@ -201,9 +201,9 @@
 
   // How steady each hand is: jitter in object units, proportion error, and how fast it works.
   const LEVELS = {
-    easy: { key: 'e', wobble: 5, shift: 8, scale: 0.26, stretch: 0.34, finish: [0.4, 0.65] },
-    medium: { key: 'm', wobble: 2.6, shift: 4, scale: 0.13, stretch: 0.18, finish: [0.55, 0.8] },
-    hard: { key: 'h', wobble: 0.5, shift: 0.6, scale: 0.02, stretch: 0.04, finish: [0.7, 0.93] },
+    easy: { key: 'e', wobble: 5, shift: 8, scale: 0.26, stretch: 0.34, finish: [0.3, 0.45] },
+    medium: { key: 'm', wobble: 2.6, shift: 4, scale: 0.13, stretch: 0.18, finish: [0.33, 0.5] },
+    hard: { key: 'h', wobble: 0.5, shift: 0.6, scale: 0.02, stretch: 0.04, finish: [0.36, 0.55] },
   }
 
   function resample(path, step) {

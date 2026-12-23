@@ -174,11 +174,10 @@
 
   function createJudge(model) {
     const net = unpack(model)
-    const refs = {}
-    for (const name in model.targets) refs[name] = model.targets[name].protos.map(describe)
+    const refs = {} // prepared when an object is first judged: keeps start-up instant
 
     function measure(name, lines) {
-      const a = describe(lines), out = forward(net, a.g), geo = geometry(a, refs[name])
+      const a = describe(lines), out = forward(net, a.g), geo = geometry(a, refs[name] ||= model.targets[name].protos.map(describe))
       const p = out.prob[model.classes.indexOf(name)]
       return {
         recognition: p,
@@ -207,26 +206,28 @@
     return { score, measure }
   }
 
-  // Drawing actions -> the lines still visible: erasers cut lines, clear removes them.
-  function inkLines(actions) {
-    let lines = []
+  // Drawing actions -> the strokes still visible: erasers cut strokes, clear removes them.
+  function visibleInk(actions) {
+    let ink = []
     for (const a of actions) {
-      if (a.clear) lines = []
-      else if (!a.erase) lines.push(a.pts)
+      if (a.clear) ink = []
+      else if (!a.erase) ink.push(a)
       else {
         const [x0, y0, x1, y1] = bounds(a.pts), r = a.erase
         const gone = ([x, y]) => x > x0 - r && x < x1 + r && y > y0 - r && y < y1 + r && a.pts.some((p) => Math.hypot(p[0] - x, p[1] - y) < r)
-        lines = lines.flatMap((l) => {
+        ink = ink.flatMap((l) => {
           const kept = [[]]
-          for (const p of l) if (!gone(p)) kept[kept.length - 1].push(p); else if (kept[kept.length - 1].length) kept.push([])
-          return kept.filter((k) => k.length)
+          for (const p of l.pts) if (!gone(p)) kept[kept.length - 1].push(p); else if (kept[kept.length - 1].length) kept.push([])
+          if (kept[0].length === l.pts.length) return [l]
+          return kept.filter((k) => k.length).map((pts) => ({ ...l, pts }))
         })
       }
     }
-    return lines
+    return ink
   }
+  const inkLines = (actions) => visibleInk(actions).map((a) => a.pts)
 
-  const api = { createJudge, inkLines,describe, geometry, silhouette, raster, normalize, forward, unpack, N }
+  const api = { createJudge, visibleInk, inkLines,describe, geometry, silhouette, raster, normalize, forward, unpack, N }
   if (typeof module !== 'undefined') module.exports = api
   else root.KingJudge = api
 })(typeof window === 'undefined' ? globalThis : window)

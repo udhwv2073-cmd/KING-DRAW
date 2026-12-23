@@ -1,0 +1,167 @@
+// Private room rules, driven with a fake clock: node --test tests/room.test.mjs
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import judge from '../js/judge.js'
+import model from '../js/model.js'
+import bots from '../js/bots.js'
+import online from '../js/online.js'
+import { Room, checkInk, cleanName, ROUND_MS, COUNTDOWN_MS, GRACE_MS, EMPTY_ROOM_MS, MAX_PLAYERS } from '../server/room.mjs'
+
+const theJudge = judge.createJudge(model)
+function setup(names = ['A', 'B']) {
+  let n = 0
+  const t = { now: 1e6, inbox: {} }
+  const deps = {
+    now: () => t.now, random: Math.random, token: () => String(++n).padStart(8, '0') + 'secret', judge: theJudge, words: ['apple', 'car'],
+    send: (id, m) => (t.inbox[id] ||= []).push(JSON.parse(JSON.stringify(m))),
+  }
+  t.deps = deps
+  t.room = new Room(deps)
+  t.room.s.code = 'ABC234'
+  t.p = names.map((name) => t.room.join({ name }))
+  t.last = (p, type = 'state') => t.inbox[p.id].filter((m) => m.t === type).at(-1)
+  t.play = () => {
+    t.p.slice(1).forEach((p) => t.room.message(p.id, { t: 'ready', ready: true }))
+    t.room.message(t.p[0].id, { t: 'start' })
+    t.now += COUNTDOWN_MS
+    t.room.tick()
+  }
+  return t
+}
+const drawing = (name, level = 'hard') => online.pack(bots.plan(name, level, 924, 442, ROUND_MS).map((s) => ({ ...s, size: 14 })), 442, bots.COLORS)
+const fails = (code, f) => assert.throws(f, { message: code })
+
+test('everyone gets the same word and the same clock, and the word stays secret until the start', () => {
+  const t = setup(['A', 'B', 'C'])
+  t.p.slice(1).forEach((p) => t.room.message(p.id, { t: 'ready', ready: true }))
+  t.room.message(t.p[0].id, { t: 'start' })
+  for (const p of t.p) { assert.equal(t.last(p).phase, 'countdown'); assert.equal(t.last(p).word, null) }
+  t.now += COUNTDOWN_MS - 1; t.room.tick(); assert.equal(t.room.s.phase, 'countdown')
+  t.now += 1; t.room.tick()
+  const views = t.p.map((p) => t.last(p))
+  assert.ok(views.every((v) => v.phase === 'drawing' && v.word && v.word === views[0].word && v.startAt === views[0].startAt && v.endAt === v.startAt + ROUND_MS))
+})
+
+test('start needs the host, two players and everyone ready', () => {
+  const t = setup(['A'])
+  fails('need_players', () => t.room.message(t.p[0].id, { t: 'start' }))
+  const b = t.room.join({ name: 'B' })
+  fails('not_ready', () => t.room.message(t.p[0].id, { t: 'start' }))
+  fails('not_host', () => t.room.message(b.id, { t: 'start' }))
+  t.room.message(b.id, { t: 'ready', ready: true })
+  t.room.message(t.p[0].id, { t: 'start' })
+  fails('wrong_phase', () => t.room.message(t.p[0].id, { t: 'start' }))
+})
+
+test('the server scores the ink itself: claimed scores are ignored and the better drawing wins', () => {
+  const t = setup()
+  t.play()
+  const { word, round } = t.room.s
+  t.room.message(t.p[0].id, { t: 'submit', round, score: 100, total: 100, ink: drawing(word === 'apple' ? 'car' : 'apple') })
+  t.room.message(t.p[1].id, { t: 'submit', round, ink: drawing(word) })
+  const r = t.last(t.p[0]).results
+  assert.equal(r[0].name, 'B')
+  assert.ok(r[0].total > 60 && r[1].total < 40, `${r[0].total} / ${r[1].total}`)
+  assert.deepEqual(t.last(t.p[0]).results, t.last(t.p[1]).results)
+  const ink = r[0].ink.strokes.map(({ p }) => Array.from({ length: p.length / 2 }, (_, i) => [p[2 * i], p[2 * i + 1]]))
+  assert.equal(theJudge.score(word, ink).total, r[0].total)
+})
+
+test('one submission per round, and none for another round, phase or after the clock', () => {
+  const t = setup()
+  fails('wrong_phase', () => t.room.message(t.p[0].id, { t: 'submit', round: 0, ink: drawing('car') }))
+  t.play()
+  const { round } = t.room.s, good = { t: 'submit', round, ink: drawing('car') }
+  fails('wrong_phase', () => t.room.message(t.p[0].id, { ...good, round: round + 1 }))
+  t.room.message(t.p[0].id, good)
+  fails('already_submitted', () => t.room.message(t.p[0].id, good))
+  t.now = t.room.s.endAt + GRACE_MS + 1
+  fails('wrong_phase', () => t.room.message(t.p[1].id, good))
+})
+
+test('finishing early ends only your own drawing', () => {
+  const t = setup()
+  t.play()
+  t.room.message(t.p[0].id, { t: 'submit', round: 1, ink: drawing(t.room.s.word) })
+  assert.equal(t.room.s.phase, 'drawing')
+  t.now = t.room.s.endAt - 1
+  t.room.message(t.p[1].id, { t: 'draft', round: 1, ink: drawing(t.room.s.word) })
+  t.now = t.room.nextAt(); t.room.tick()
+  assert.equal(t.room.s.phase, 'results')
+  assert.ok(t.room.s.results.every((r) => r.total > 40))
+})
+
+test('totals add up over rounds, exactly once', () => {
+  const t = setup()
+  const sums = [0, 0]
+  for (let i = 0; i < 3; i++) {
+    t.play()
+    t.p.forEach((p) => t.room.message(p.id, { t: 'submit', round: t.room.s.round, ink: drawing(t.room.s.word, 'medium') }))
+    t.room.tick()
+    t.p.forEach((p, k) => { sums[k] += t.room.s.results.find((r) => r.id === p.id).total; assert.equal(p.sum, sums[k]) })
+  }
+})
+
+test('dropping out keeps the last draft, and the secret token brings the player back mid-round', () => {
+  const t = setup()
+  t.play()
+  t.now += 5000
+  t.room.message(t.p[1].id, { t: 'draft', round: 1, ink: drawing(t.room.s.word) })
+  t.room.drop(t.p[1].id)
+  assert.equal(t.last(t.p[0]).players[1].connected, false)
+  const back = t.room.join({ token: t.p[1].token, name: 'x' })
+  assert.equal(back, t.p[1])
+  assert.equal(back.name, 'B')
+  assert.ok(t.last(back, 'joined').ink.strokes.length)
+  t.room.drop(back.id)
+  t.now = t.room.nextAt(); t.room.tick()
+  assert.ok(t.room.s.results.find((r) => r.id === back.id).total > 40, 'draft was not scored')
+})
+
+test('a wrong token is a new player, tokens are never shown to others, and late guests wait a round', () => {
+  const t = setup()
+  t.play()
+  const c = t.room.join({ name: 'C', token: 'guess' })
+  assert.ok(!t.p.includes(c))
+  assert.equal(t.last(c).players[2].playing, false)
+  fails('wrong_phase', () => t.room.message(c.id, { t: 'submit', round: 1, ink: drawing('car') }))
+  assert.ok(!JSON.stringify(t.inbox[c.id].filter((m) => m.t === 'state')).includes('secret'))
+})
+
+test('host passes on, the room is full at the limit, and empty rooms close', () => {
+  const t = setup(Array.from({ length: MAX_PLAYERS }, (_, i) => `P${i}`))
+  fails('room_full', () => t.room.join({ name: 'late' }))
+  t.room.leave(t.p[0].id)
+  assert.equal(t.room.host(), t.p[1])
+  t.p.slice(1).forEach((p) => t.room.drop(p.id))
+  assert.equal(t.room.tick(), false)
+  t.now += EMPTY_ROOM_MS
+  assert.equal(t.room.tick(), true)
+})
+
+test('a room survives being saved and loaded in the middle of a round', () => {
+  const t = setup()
+  t.play()
+  t.room.message(t.p[0].id, { t: 'submit', round: 1, ink: drawing(t.room.s.word) })
+  const again = new Room(t.deps, JSON.parse(JSON.stringify(t.room.s)), JSON.parse(JSON.stringify(t.room.ink)))
+  t.now = again.nextAt(); again.tick()
+  assert.equal(again.s.phase, 'results')
+  assert.equal(again.s.results[0].id, t.p[0].id)
+})
+
+test('bad ink and names are refused', () => {
+  const ok = { h: 442, strokes: [{ c: 0, s: 14, p: [1, 2, 3, 4] }] }
+  assert.deepEqual(checkInk(ok), ok)
+  const bad = [null, {}, { h: 442 }, { h: 1e9, strokes: [] }, ...[{ c: 9 }, { s: 0 }, { p: [1] }, { p: [1, 'x'] }, { p: [1, NaN] }, { p: [1, 1e9] }, { p: Array(12002).fill(1) }].map((x) => ({ h: 442, strokes: [{ ...ok.strokes[0], ...x }] }))]
+  for (const b of bad) fails('bad_drawing', () => checkInk(b))
+  for (const n of ['', '   ', '\u202e', 5, undefined]) fails('bad_name', () => cleanName(n))
+  assert.equal(cleanName(' راشد\u202e '), 'راشد')
+})
+
+test('a very busy drawing still fits the message limit and keeps its score', () => {
+  const busy = Array.from({ length: 200 }, (_, k) => ({ color: bots.COLORS[k % 5], size: 14, pts: Array.from({ length: 200 }, (_, i) => [(i * 7 + k) % 900, (i * 3 + k * 2) % 440]) }))
+  checkInk(online.pack(busy, 442, bots.COLORS))
+  const s = bots.plan('car', 'hard', 924, 442, ROUND_MS).map((x) => ({ ...x, size: 14 }))
+  const back = online.unpack(online.pack(s, 442, bots.COLORS), bots.COLORS)
+  assert.ok(Math.abs(theJudge.score('car', s.map((x) => x.pts)).exact - theJudge.score('car', back.map((x) => x.pts)).exact) < 2)
+})
