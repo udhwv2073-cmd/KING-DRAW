@@ -26,7 +26,7 @@
   }))
 
   // on: joined(m), state(m), live(m), refused(code), status('connecting' | 'open' | 'retrying' | 'lost')
-  function connect({ server, code, token, name, on }) {
+  function connect({ server, code, token, name, open: listed, on }) {
     let ws = null, tries = 0, closed = false, offset = 0, best = Infinity, pinger = 0, timer = 0
 
     const send = (m) => { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(m)); return true } return false }
@@ -37,7 +37,7 @@
       const sock = new WebSocket(`${server.replace(/^http/, 'ws')}/rooms/${code || 'new'}`)
       ws = sock
       const slow = setTimeout(() => sock.close(), 10000)
-      sock.onopen = () => send({ t: 'join', name, token })
+      sock.onopen = () => send({ t: 'join', name, token, open: listed })
       sock.onmessage = (e) => {
         if (sock !== ws) return
         const m = JSON.parse(e.data)
@@ -84,7 +84,24 @@
     }
   }
 
-  const api = { connect, pack, unpack }
+  // Follows the list of open rooms until the returned function is called. onList(null) = no connection right now.
+  function watchRooms(server, onList) {
+    let ws = null, timer = 0, closed = false, wait = 1000
+    function open() {
+      ws = new WebSocket(`${server.replace(/^http/, 'ws')}/lobby`)
+      ws.onmessage = (e) => { if (!closed) { wait = 1000; onList(JSON.parse(e.data).rooms) } }
+      ws.onclose = () => {
+        if (closed) return
+        onList(null)
+        timer = setTimeout(open, wait)
+        wait = Math.min(60000, wait * 2)
+      }
+    }
+    open()
+    return () => { closed = true; clearTimeout(timer); ws.close() }
+  }
+
+  const api = { connect, watchRooms, pack, unpack }
   if (typeof module !== 'undefined') module.exports = api
   else root.KingOnline = api
 })(typeof window === 'undefined' ? globalThis : window)

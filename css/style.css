@@ -124,6 +124,7 @@ h2 img { height: 4rem; }
 
 /* menu, room and record */
 .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; margin-top: 2rem; }
+.modes:has(> [hidden]) { grid-template-columns: 1fr; }
 fieldset { min-width: 0; border: .2rem solid #3f6be0; border-radius: 2rem; padding: 1rem 2rem 2rem; background: #07144a99; display: grid; align-content: space-between; gap: 1.4rem; }
 legend { padding: 0 1rem; margin: 0 auto; color: #ffd21f; font-size: 2.4rem; }
 .levels, .join { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .8rem; }
@@ -136,6 +137,17 @@ legend { padding: 0 1rem; margin: 0 auto; color: #ffd21f; font-size: 2.4rem; }
 .join input { min-width: 0; width: 100%; border: 0; border-radius: 1.4rem; background: #fff; color: #06123f; text-align: center; text-transform: uppercase; font-size: max(2.4rem, 16px); padding: .8rem; }
 .join input::placeholder { text-transform: none; color: #5b678f; }
 .join .alt { padding: 1rem 2.2rem .7rem; font-size: 2.4rem; border-radius: 1.4rem; }
+.private { display: flex; align-items: center; justify-content: center; gap: 1rem; font-size: 2.1rem; cursor: pointer; }
+.private input { width: 2.4rem; height: 2.4rem; accent-color: #ffd21f; }
+#openRooms { grid-column: 1 / -1; }
+#noRooms { font-size: 2.1rem; color: #a9c6ff; }
+#roomList { list-style: none; padding: 0; display: grid; gap: .8rem; max-height: 21rem; overflow-y: auto; }
+#roomList li { display: flex; align-items: center; gap: 1.4rem; padding: .7rem 1.4rem; border-radius: 1.4rem; background: #081650; font-size: 2rem; }
+#roomList b { flex: 1; min-width: 0; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#roomList li > span { white-space: nowrap; }
+#roomList .alt { padding: .9rem 2.4rem .6rem; border-radius: 1.2rem; font-size: 2.2rem; }
+#botRow { display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem 3rem; margin-top: 1.6rem; }
+#botRow select { font: inherit; font-size: max(2.2rem, 16px); padding: .7rem 1.2rem .5rem; border: 0; border-radius: 1.2rem; background: #fff; color: #06123f; }
 .link { margin: 1.6rem 1rem 0; padding: .6rem; background: none; color: #a9c6ff; text-decoration: underline; font-size: 2.1rem; }
 .problem { margin-top: 1.4rem; color: #ffb3ad; }
 .busy { cursor: progress; }
@@ -179,7 +191,10 @@ legend { padding: 0 1rem; margin: 0 auto; color: #ffd21f; font-size: 2.4rem; }
 .start .name-field input { width: 40rem; max-width: 100%; margin-inline: auto; padding: 1.2rem; border: 0; border-radius: 1.4rem; background: #fff; color: #06123f; font-size: max(2.8rem, 16px); }
 .start .go { padding: 1.3rem 1rem 1rem; font-size: 2.8rem; }
 .start.card { width: min(88rem, 100%); padding: 2.4rem 4rem 2rem; }
-.start .who-am-i { gap: 1rem; }
+.start .who-am-i { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 1rem 2.4rem; width: 60rem; max-width: 100%; margin: 0 auto; }
+.start .photo { gap: .2rem; }
+.start .photo img { width: 9rem; height: 9rem; }
+.start #photoError { grid-column: 1 / -1; }
 #photoError { margin: 0; font-size: 2rem; color: #ffb3ad; }
 
 /* overlays */
@@ -235,12 +250,12 @@ legend { padding: 0 1rem; margin: 0 auto; color: #ffd21f; font-size: 2.4rem; }
   .board, .players, .live, .banner, .finish, .tips { grid-column: 1 / -1; }
   .board { order: 1; }
   #canvas { aspect-ratio: 1; }
-  .tools { gap: .8rem; height: 9rem; }
-  .group { gap: .6rem; }
+  .tools { flex-wrap: wrap; gap: .8rem; height: auto; padding: 1rem 0 .4rem; }
+  .group { gap: .8rem; }
   .group + .group { margin: 0; padding: 0 0 0 .8rem; }
-  .tools button { width: 4.1rem; height: 6rem; border-radius: 1.2rem; }
-  .tools svg { width: 3.2rem; }
-  #colors i { width: 3.3rem; height: 3.3rem; }
+  #colors { flex-basis: 100%; justify-content: center; }
+  #colors + .group { padding: 0; border: 0; }
+  .tools button { width: 7rem; height: 6.8rem; }
   .finish { order: 2; padding: 1.6rem; }
   .live { order: 3; }
   .live ol, .players ol { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; padding: 0 1rem 1rem; }
@@ -262,6 +277,9 @@ legend { padding: 0 1rem; margin: 0 auto; color: #ffd21f; font-size: 2.4rem; }
   #winner { font-size: 3.8rem; }
   .modes { grid-template-columns: 1fr; gap: 1.4rem; }
   .start.card { padding: 1.6rem 2rem; }
+  #roomList li { flex-wrap: wrap; gap: .6rem 1.2rem; }
+  #roomList b { flex-basis: 100%; }
+  #roomList .alt { margin-inline-start: auto; padding: 1.3rem 3rem 1rem; }
   .code b { font-size: 4.8rem; }
   #members { grid-template-columns: 1fr; }
   #totals { grid-template-columns: 1fr 1fr; }

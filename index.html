@@ -8,6 +8,7 @@
   <meta name="description" content="تحدٍّ واحد، الجميع يرسم، والذكاء الاصطناعي يقيّم. الرسمة الأدق تفوز.">
   <!-- Address of the online server. Empty = the same address that serves this page. -->
   <meta name="king-draw-server" content="">
+  <script src="https://kinggame.dpdns.org/sdk/king-sdk.js"></script>
   <link rel="icon" href="assets/crown.webp">
   <link rel="stylesheet" href="assets/fonts/fonts.css">
   <link rel="stylesheet" href="css/style.css">
@@ -127,13 +128,19 @@
             </div>
             <button id="soloBtn" class="go" type="submit">ابدأ اللعب</button>
           </fieldset>
-          <fieldset>
-            <legend>العب مع أصدقائك</legend>
+          <fieldset id="friends">
+            <legend>العب مع لاعبين</legend>
             <div class="join">
               <input id="codeInput" aria-label="رمز الغرفة" placeholder="رمز الغرفة" maxlength="6" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false">
               <button id="joinBtn" class="alt" type="submit">انضم</button>
             </div>
-            <button id="createBtn" class="go" type="submit">أنشئ غرفة خاصة</button>
+            <label class="private"><input id="privateRoom" type="checkbox"> غرفة خاصة، بالرمز فقط</label>
+            <button id="createBtn" class="go" type="submit">افتح غرفة</button>
+          </fieldset>
+          <fieldset id="openRooms">
+            <legend>غرف مفتوحة الآن</legend>
+            <p id="noRooms" role="status">جارٍ تحميل الغرف…</p>
+            <ul id="roomList"></ul>
           </fieldset>
         </div>
         <p id="startError" class="problem" role="alert" hidden></p>
@@ -148,6 +155,10 @@
       <h1 id="lobbyTitle">غرفة خاصة</h1>
       <div class="code"><b id="roomCode" dir="ltr"></b><button id="copyBtn" class="alt" type="button">نسخ الرمز</button></div>
       <ul id="members"></ul>
+      <div id="botRow">
+        <label>البوتات <select id="botCount"><option value="0">بلا بوتات</option><option>1</option><option>2</option><option>3</option></select></label>
+        <label>مستواها <select id="botLevel"><option value="easy">سهل</option><option value="medium">متوسط</option><option value="hard">صعب</option></select></label>
+      </div>
       <p id="lobbyHint" role="status"></p>
       <p id="lobbyError" class="problem" role="alert" hidden></p>
       <div class="actions">
@@ -175,7 +186,7 @@
       <ol id="ranking"></ol>
       <div class="actions">
         <button id="nextBtn" class="go" type="button">الجولة التالية</button>
-        <button id="newBtn" class="alt" type="button">لعبة جديدة</button>
+        <button id="newBtn" class="alt" type="button">مباراة جديدة</button>
         <button id="roomBtn" class="go" type="button" hidden>العودة إلى الغرفة</button>
         <button id="menuBtn" class="alt" type="button">القائمة الرئيسية</button>
       </div>

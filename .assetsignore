@@ -2,6 +2,8 @@
 .github
 .wrangler
 node_modules
+dist
+.ruff_cache
 server
 tests
 tools

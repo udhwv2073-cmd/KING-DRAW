@@ -165,3 +165,61 @@ test('a very busy drawing still fits the message limit and keeps its score', () 
   const back = online.unpack(online.pack(s, 442, bots.COLORS), bots.COLORS)
   assert.ok(Math.abs(theJudge.score('car', s.map((x) => x.pts)).exact - theJudge.score('car', back.map((x) => x.pts)).exact) < 2)
 })
+
+const openRoom = (host = 'A') => { const t = setup([]); t.p = [t.room.join({ name: host, open: true })]; return t }
+
+test('an open room is listed, starts with bots, and one person can play at once', () => {
+  const t = openRoom()
+  assert.deepEqual(t.room.listing(), { host: 'A', players: 1, bots: 3, playing: false })
+  t.play()
+  assert.equal(t.room.listing().playing, true)
+  t.now += 40000 // bots are done by now
+  t.room.message(t.p[0].id, { t: 'draft', round: 1, ink: drawing(t.room.s.word, 'easy') })
+  assert.ok(t.inbox[t.p[0].id].some((m) => m.t === 'live' && m.id === 'bot1' && m.score > 40))
+  t.room.drop(t.p[0].id)
+  assert.equal(t.room.listing(), null)
+})
+
+test('private rooms are never listed and have no bots until the host adds them', () => {
+  const t = setup(['A', 'B'])
+  assert.equal(t.room.listing(), null)
+  assert.equal(t.last(t.p[0]).players.length, 2)
+  t.room.join({ name: 'C', open: true }) // only the creator decides
+  assert.equal(t.room.listing(), null)
+  fails('not_host', () => t.room.message(t.p[1].id, { t: 'bots', n: 1, level: 'hard' }))
+  for (const m of [{ n: 4, level: 'hard' }, { n: -1, level: 'hard' }, { n: 1.5, level: 'hard' }, { n: 1, level: 'x' }]) fails('bad_message', () => t.room.message(t.p[0].id, { t: 'bots', ...m }))
+  t.room.message(t.p[0].id, { t: 'bots', n: 2, level: 'hard' })
+  assert.deepEqual(t.last(t.p[1]).players.filter((p) => p.bot).map((p) => p.id), ['bot1', 'bot2'])
+})
+
+test('bots hand in complete drawings, so an early scribble loses, and the shown ink earns the shown score', () => {
+  const t = openRoom()
+  t.play()
+  t.now += 5000
+  t.room.message(t.p[0].id, { t: 'submit', round: 1, ink: { h: 442, strokes: [{ c: 0, s: 14, p: [100, 100, 300, 300] }] } })
+  const { results, word } = t.last(t.p[0])
+  assert.equal(results.length, 4)
+  assert.equal(results.at(-1).name, 'A')
+  for (const r of results) {
+    checkInk(r.ink)
+    assert.equal(theJudge.score(word, online.unpack(r.ink, bots.COLORS).map((s) => s.pts)).total, r.total)
+  }
+  assert.equal(t.last(t.p[0]).players.find((p) => p.id === results[0].id).sum, results[0].total)
+})
+
+test('an open room starts without waiting for idle guests, and bots make way for people', () => {
+  const t = openRoom()
+  for (let i = 1; i < 7; i++) t.p.push(t.room.join({ name: `G${i}` }))
+  t.room.message(t.p[0].id, { t: 'start' })
+  assert.equal(t.room.s.bots.length, 1)
+  assert.equal(t.last(t.p[0]).players.length, MAX_PLAYERS)
+})
+
+test('a bot keeps its drawing when the room is reloaded, and rooms saved by the previous version still open', () => {
+  const t = openRoom()
+  t.play()
+  const [b] = t.room.s.bots, again = new Room(t.deps, JSON.parse(JSON.stringify(t.room.s)))
+  assert.deepEqual(again.botInk(b, 20000), t.room.botInk(b, 20000))
+  const { bots: _, level, open, botsAt, ...old } = JSON.parse(JSON.stringify(setup().room.s))
+  assert.deepEqual(new Room(t.deps, old).view().players.length, 2)
+})

@@ -4,36 +4,43 @@
   const { OBJECTS, COLORS, plan, drawnBy, resample } = window.KingBots
   const { createJudge, visibleInk, inkLines } = window.KingJudge
   const { createProgress, read, write } = window.KingProgress
-  const { connect, pack, unpack } = window.KingOnline
+  const { connect, watchRooms, pack, unpack } = window.KingOnline
   const judge = createJudge(window.KING_MODEL)
 
+  const king = window.KingGame // King SDK; missing when the platform cannot be reached
+  // The single-file build carries its images inside the page.
+  const asset = (name) => (window.KING_ASSETS && window.KING_ASSETS[name]) || `assets/${name}.webp`
+
   const ROUND_MS = 60000, COUNTDOWN_MS = 3000
+  const ROUNDS = 5, BONUS = { easy: 1, medium: 2, hard: 3 } // a match against the bots, and what its points are worth on the leaderboard
+  const RUSH = 12 // how much faster the bots finish once the player is done
   const BRUSHES = [{ size: 8, name: 'رفيع' }, { size: 14, name: 'متوسط' }, { size: 24, name: 'عريض' }]
   const COLOR_NAMES = ['أحمر', 'أزرق', 'أخضر', 'أصفر', 'أسود']
   const LEVEL_NAMES = { easy: 'سهل', medium: 'متوسط', hard: 'صعب' }
   const PARTS = { recognition: 'التعرّف على الرسمة', shape: 'تشابه الشكل', structure: 'دقة البنية', features: 'السمات المميزة', completeness: 'اكتمال الرسمة' }
   const ERRORS = {
-    not_found: 'لا توجد غرفة بهذا الرمز.', room_full: 'الغرفة ممتلئة.', need_players: 'تحتاج المنافسة إلى لاعبَين متصلَين على الأقل.',
+    not_found: 'لا توجد غرفة بهذا الرمز.', room_full: 'الغرفة ممتلئة.', need_players: 'تحتاج المنافسة إلى متنافس آخر: انتظر لاعبًا أو أضف بوتًا.',
     not_ready: 'انتظر حتى يصبح الجميع جاهزين.', not_host: 'المضيف فقط يبدأ الجولة.', replaced: 'فُتحت الغرفة من نافذة أخرى.',
-    closed: 'أُغلقت الغرفة.', bad_name: 'اكتب اسمك أولًا.', bad_drawing: 'تعذّر إرسال الرسمة.',
+    too_many: 'فتحت غرفًا كثيرة. انتظر دقيقة ثم حاول مجددًا.', closed: 'أُغلقت الغرفة.', bad_name: 'اكتب اسمك أولًا.', bad_drawing: 'تعذّر إرسال الرسمة.',
   }
   const BANNER = 'من سيحصل على أعلى تقييم؟'
 
   const newPlayer = (p) => ({ sum: 0, score: 0, ink: [], h: 442, connected: true, playing: true, ...p })
-  const me = newPlayer({ id: 'me', name: read('kingDrawName') || 'لاعب', photo: read('kingDrawPhoto') || 'assets/player.webp', color: 'me' })
-  const bots = [1, 2, 3].map((n) => newPlayer({ id: `bot${n}`, name: `Bot ${n}`, photo: `assets/bot${n}.webp`, color: `bot${n}`, bot: true }))
+  const me = newPlayer({ id: 'me', name: read('kingDrawName') || 'لاعب', photo: read('kingDrawPhoto') || asset('player'), color: 'me' })
+  const bots = [1, 2, 3].map((n) => newPlayer({ id: `bot${n}`, name: `Bot ${n}`, photo: asset(`bot${n}`), color: `bot${n}`, bot: true }))
 
   const W = 924 // canvas units; the height follows the screen shape of each round
   let H = 442
   let players = [me, ...bots], level = LEVEL_NAMES[read('kingDrawLevel')] ? read('kingDrawLevel') : 'medium'
   let phase = 'menu' // menu | countdown | drawing | waiting | results
-  let word = '', bag = [], round = 0, startAt = 0, endAt = 0, roundId = ''
+  let word = '', bag = [], round = 0, startAt = 0, endAt = 0, roundId = '', rushAt = 0
   let undone = [], tool = 'brush', color = COLORS[0], brush = 1, active = null
   let net = null, room = null, draftSent = 0, draftInk = null // online only
 
-  const clock = () => (net ? net.now() : performance.now())
+  let pausedAt = 0, held = 0 // a paused match against the bots stops its clock; a room cannot wait
+  const clock = () => (net ? net.now() : (pausedAt || performance.now()) - held)
   const canvas = $('canvas'), ctx = canvas.getContext('2d')
-  const progress = createProgress(() => showProgress())
+  const progress = createProgress(() => showProgress(), fillPrefs)
 
   // ---- painting ----
   function paintAction(c, a, from = 0, h = H) {
@@ -49,19 +56,22 @@
     c.globalCompositeOperation = 'source-over'
   }
 
+  // Where a W x h drawing sits inside a box of another shape: [scale, left, top].
+  const fit = (w, t, h) => { const s = Math.min(w / W, t / h); return [s, (w - W * s) / 2, (t - h * s) / 2] }
+
   function paint(cv, ink, h = H) {
     const c = cv.getContext('2d'), dpr = Math.min(2, window.devicePixelRatio || 1)
     const w = Math.round(cv.clientWidth * dpr), t = Math.round(cv.clientHeight * dpr)
     if (!w) return
     if (cv.width !== w || cv.height !== t) { cv.width = w; cv.height = t }
-    const s = Math.min(w / W, t / h)
+    const [s, left, top] = fit(w, t, h)
     c.setTransform(1, 0, 0, 1, 0, 0)
     c.clearRect(0, 0, w, t)
-    c.setTransform(s, 0, 0, s, (w - W * s) / 2, (t - h * s) / 2)
+    c.setTransform(s, 0, 0, s, left, top)
     ink.forEach((a) => paintAction(c, a, 0, h))
   }
   const canPlay = () => phase === 'drawing' || phase === 'waiting' // a round is running
-  const canDraw = () => phase === 'drawing' && me.playing
+  const canDraw = () => phase === 'drawing' && me.playing && !pausedAt
   function repaint() {
     paint(canvas, me.ink)
     const on = canDraw()
@@ -75,10 +85,10 @@
   // ---- lists ----
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n }
   const img = (src, cls = '') => { const n = el('img', cls); n.src = src; n.alt = ''; return n }
-  const icon = (name, cls) => img(`assets/${name}.webp`, cls)
+  const icon = (name, cls) => img(asset(name), cls)
 
   const tagOf = (p) => {
-    if (p.bot) return `بوت · ${LEVEL_NAMES[level]}`
+    if (p.bot) return `بوت · ${LEVEL_NAMES[net ? room.level : level]}`
     if (!p.connected) return 'انقطع الاتصال'
     if (net && !p.playing && (phase === 'countdown' || canPlay())) return 'ينضم لاحقًا'
     if (p.submitted) return 'سلّم رسمته'
@@ -130,6 +140,7 @@
   function show(...ids) {
     for (const id of ['start', 'lobby', 'results', 'stats']) $(id).hidden = !ids.includes(id)
     $('app').inert = ids.length > 0
+    followRooms(ids.includes('start'))
   }
 
   function prepareRound() { // everything both modes share before the clock runs
@@ -161,6 +172,7 @@
     phase = 'countdown'
     prepareRound()
     setWord('')
+    rushAt = 0
     startAt = clock() + COUNTDOWN_MS
     endAt = startAt + ROUND_MS
     showPlayers()
@@ -180,7 +192,7 @@
     repaint()
   }
 
-  const soloElapsed = () => Math.min(ROUND_MS, Math.max(0, clock() - startAt))
+  const soloElapsed = () => Math.min(ROUND_MS, Math.max(0, clock() - startAt + (rushAt && (clock() - rushAt) * (RUSH - 1))))
   const drawBots = () => bots.forEach((p) => { p.ink = drawnBy(p.plan, soloElapsed()) })
 
   // The live ranking compares drawings from one and the same moment. They are judged one per
@@ -206,6 +218,13 @@
       if (left <= 0 && !net) beginDrawing() // online the server opens the round
       return
     }
+    if (phase === 'waiting' && !net) {
+      drawBots()
+      judgeLive()
+      showLive()
+      if (bots.every((p) => p.plan.at(-1).t1 <= soloElapsed())) endSolo()
+      return
+    }
     if (phase !== 'drawing') return
     const left = endAt - clock()
     const text = String(Math.min(ROUND_MS / 1000, Math.max(0, Math.ceil(left / 1000))))
@@ -226,7 +245,14 @@
     if (phase !== 'drawing') return
     active = null
     if (net) return submitOnline()
-    drawBots() // everyone stops at this very moment
+    // Finishing early hands in your drawing only: the bots still complete theirs, or a scribble would win.
+    phase = 'waiting'
+    rushAt = clock()
+    $('banner').textContent = 'سلّمت رسمتك. البوتات تكمل رسوماتها…'
+    repaint()
+  }
+
+  function endSolo() {
     phase = 'results'
     const results = players.map((p) => ({ p, ...judge.score(word, inkLines(p.ink)), ink: p.ink, h: p.h }))
     results.sort((a, b) => b.exact - a.exact)
@@ -238,13 +264,20 @@
     showResults(results)
   }
 
+  const matchOver = () => !net && round >= ROUNDS
+
   function showResults(results) {
     const winners = results.filter((r) => r.rank === 1), mine = results.find((r) => r.p === me)
-    const text = !results[0].total ? 'لا فائز في هذه الجولة' : winners.length > 1 ? `تعادل: ${winners.map((r) => r.p.name).join(' و')}`
+    const best = Math.max(...players.map((p) => p.sum)), champions = players.filter((p) => p.sum === best)
+    const text = matchOver() && best ? (champions.length > 1 ? `تعادل في المباراة: ${champions.map((p) => p.name).join(' و')}` : champions[0] === me ? 'مبروك! أنت بطل المباراة' : `بطل المباراة: ${champions[0].name}`)
+      : !results[0].total ? 'لا فائز في هذه الجولة' : winners.length > 1 ? `تعادل: ${winners.map((r) => r.p.name).join(' و')}`
       : winners[0].p === me ? 'مبروك! أنت الفائز بالجولة' : `الفائز بالجولة: ${winners[0].p.name}`
     if (mine) progress.record({ id: roundId, word, score: mine.total, rank: mine.rank, of: results.length, mode: net ? 'online' : level, at: Date.now() })
+    // Only finished rounds count: the platform keeps the highest number it ever sees.
+    const points = me.sum * BONUS[level]
+    if (!net && king) matchOver() ? king.gameOver(points) : king.score(points)
     $('count').hidden = true
-    $('roundTitle').textContent = `الجولة ${round} · ارسم: ${OBJECTS[word].ar}`
+    $('roundTitle').textContent = `الجولة ${round}${net ? '' : ` من ${ROUNDS}`} · ارسم: ${OBJECTS[word].ar}${matchOver() ? ` · نقاطك في الترتيب: ${points}` : ''}`
     $('winner').textContent = $('banner').textContent = text
     const cards = results.map((r) => {
       const li = el('li', r.rank === 1 && r.total ? 'first' : ''), who = el('div', 'who'), total = el('div', 'total', r.total), dl = el('dl')
@@ -272,13 +305,14 @@
     showLive()
     cards.forEach((li, i) => paint(li.querySelector('canvas'), results[i].ink, results[i].h))
     $('results').scrollTop = 0
-    if (!$('nextBtn').hidden) $('nextBtn').focus({ preventScroll: true })
+    if (!net) $(matchOver() ? 'newBtn' : 'nextBtn').focus({ preventScroll: true })
   }
 
   function showResultActions() {
     const mine = room && room.players.find((p) => p.id === me.netId)
-    $('nextBtn').hidden = !!net
+    $('nextBtn').hidden = !!net || matchOver()
     $('newBtn').hidden = !!net
+    $('newBtn').className = matchOver() ? 'go' : 'alt'
     $('roomBtn').hidden = !net
     $('menuBtn').textContent = net ? 'مغادرة الغرفة' : 'القائمة الرئيسية'
     if (mine) $('roomBtn').textContent = 'العودة إلى الغرفة'
@@ -306,13 +340,33 @@
   const SERVER = document.querySelector('meta[name=king-draw-server]').content || (location.protocol.startsWith('http') ? location.origin : '')
   const notice = (text) => { $('netState').textContent = text; $('netState').hidden = !text }
   function menuError(text) { $('startError').textContent = text; $('startError').hidden = !text }
-  const busy = (on) => { for (const id of ['createBtn', 'joinBtn', 'soloBtn']) $(id).disabled = on; $('startForm').classList.toggle('busy', on) }
+  const busy = (on) => { $('openRooms').inert = on; for (const id of ['createBtn', 'joinBtn', 'soloBtn']) $(id).disabled = on; $('startForm').classList.toggle('busy', on) }
 
-  function openRoom({ code, token }) {
+  // ---- list of open rooms, live while the start screen is up ----
+  let unfollow = null
+  function followRooms(on) {
+    if (on && !unfollow && SERVER) unfollow = watchRooms(SERVER, showRooms)
+    if (!on && unfollow) { unfollow(); unfollow = null }
+  }
+  const counted = (n) => (n === 1 ? 'لاعب واحد' : n === 2 ? 'لاعبان' : `${n} لاعبين`)
+  function showRooms(rooms) {
+    $('noRooms').hidden = !!rooms && rooms.length > 0
+    $('noRooms').textContent = rooms ? 'لا توجد غرف مفتوحة الآن. افتح غرفة ليراها الجميع.' : 'تعذّر تحميل الغرف، جارٍ إعادة المحاولة…'
+    $('roomList').replaceChildren(...(rooms || []).map((r) => {
+      const li = el('li'), go = el('button', 'alt', 'ادخل')
+      go.type = 'submit' // the form checks the name first
+      go.dataset.code = r.code
+      go.setAttribute('aria-label', `ادخل غرفة ${r.host}`)
+      li.append(el('b', '', `غرفة ${r.host}`), el('span', '', counted(r.players) + (r.bots ? ` + ${r.bots === 1 ? 'بوت' : r.bots === 2 ? 'بوتان' : `${r.bots} بوتات`}` : '')),
+        el('span', `state ${r.playing ? '' : 'ok'}`, r.playing ? 'يلعبون الآن' : 'بانتظار البدء'), go)
+      return li
+    }))
+  }
+
+  function openRoom({ code, token, open }) {
     menuError('')
-    if (!SERVER) return menuError('اللعب الجماعي يحتاج فتح اللعبة من الموقع، لا من ملف على جهازك.')
     busy(true)
-    const link = connect({ server: SERVER, code, token, name: me.name, on: {
+    const link = connect({ server: SERVER, code, token, open, name: me.name, on: {
       joined(m) {
         busy(false)
         net = link
@@ -353,7 +407,7 @@
     room = st
     const old = new Map(players.filter((p) => p.netId).map((p) => [p.netId, p]))
     players = st.players.map((q, i) => {
-      const p = q.id === me.netId ? me : old.get(q.id) || newPlayer({ id: q.id, photo: 'assets/player.webp', color: `bot${(i % 3) + 1}` })
+      const p = q.id === me.netId ? me : old.get(q.id) || newPlayer({ id: q.id, bot: q.bot, photo: asset(q.bot ? q.id : 'player'), color: q.bot ? q.id : `bot${(i % 3) + 1}` })
       const { name, connected, playing, submitted, sum, score } = q
       return Object.assign(p, { netId: q.id, name: p === me ? me.name : name, connected, playing, submitted, sum, score })
     })
@@ -387,7 +441,7 @@
       roundId = `${st.code}-${st.round}-${st.endAt}`
       const results = st.results.map((r) => {
         // Someone may have left since: their result still counts for this round.
-        const p = players.find((q) => q.netId === r.id) || newPlayer({ name: r.name, photo: 'assets/player.webp', sum: r.total })
+        const p = players.find((q) => q.netId === r.id) || newPlayer({ name: r.name, photo: asset('player'), sum: r.total })
         p.ink = unpack(r.ink, COLORS)
         p.h = r.ink.h
         return { p, ...r, ink: p.ink, h: p.h }
@@ -408,18 +462,23 @@
     const mine = room.players.find((p) => p.id === me.netId), here = room.players.filter((p) => p.connected)
     $('members').replaceChildren(...room.players.map((p) => {
       const li = el('li', p.connected ? '' : 'away'), self = p.id === me.netId
-      li.append(img(self ? me.photo : 'assets/player.webp'), el('b', '', self ? `${p.name} (أنت)` : p.name),
-        el('span', `state ${p.connected && (p.ready || p.host) ? 'ok' : ''}`, !p.connected ? 'غير متصل' : p.host ? 'المضيف' : p.ready ? 'جاهز' : 'غير جاهز'))
+      li.append(img(self ? me.photo : asset(p.bot ? p.id : 'player')), el('b', '', self ? `${p.name} (أنت)` : p.name),
+        el('span', `state ${p.connected && (p.ready || p.host || room.open) ? 'ok' : ''}`, !p.connected ? 'غير متصل' : p.bot ? `بوت · ${LEVEL_NAMES[room.level]}` : p.host ? 'المضيف' : room.open ? 'في الغرفة' : p.ready ? 'جاهز' : 'غير جاهز'))
       return li
     }))
-    $('readyBtn').hidden = mine.host
+    const waiting = !room.open && here.some((p) => !p.host && !p.ready)
+    $('lobbyTitle').textContent = room.open ? 'غرفة عامة' : 'غرفة خاصة'
+    $('botRow').hidden = !mine.host
+    $('botCount').value = room.players.filter((p) => p.bot).length
+    $('botLevel').value = room.level
+    $('readyBtn').hidden = mine.host || room.open
     $('readyBtn').textContent = mine.ready ? 'إلغاء الجاهزية' : 'أنا جاهز'
     $('readyBtn').setAttribute('aria-pressed', mine.ready)
     $('beginBtn').hidden = !mine.host
-    $('beginBtn').disabled = here.length < 2 || here.some((p) => !p.host && !p.ready)
-    $('lobbyHint').textContent = here.length < 2 ? 'أرسل الرمز إلى أصدقائك وانتظر انضمامهم.'
-      : mine.host ? (here.every((p) => p.host || p.ready) ? 'الجميع جاهز. ابدأ المنافسة!' : 'بانتظار جاهزية اللاعبين…')
-        : mine.ready ? 'بانتظار المضيف ليبدأ المنافسة…' : 'اضغط «أنا جاهز» لتنضم إلى الجولة.'
+    $('beginBtn').disabled = here.length < 2 || waiting
+    $('lobbyHint').textContent = here.length < 2 ? (room.open ? 'غرفتك ظاهرة للجميع. انتظر لاعبًا أو أضف بوتًا.' : 'أرسل الرمز إلى أصدقائك، أو أضف بوتًا.')
+      : mine.host ? (waiting ? 'بانتظار جاهزية اللاعبين…' : room.open ? 'غرفتك ظاهرة للجميع. ابدأ الآن، ومن يدخل لاحقًا يلعب الجولة التالية.' : 'الجميع جاهز. ابدأ المنافسة!')
+        : mine.ready || room.open ? 'بانتظار المضيف ليبدأ المنافسة…' : 'اضغط «أنا جاهز» لتنضم إلى الجولة.'
   }
 
   const packed = () => pack(visibleInk(me.ink), H, COLORS)
@@ -437,7 +496,7 @@
   }
 
   // ---- drawing input ----
-  const at = (e) => { const b = canvas.getBoundingClientRect(); return [((e.clientX - b.left) * W) / b.width, ((e.clientY - b.top) * H) / b.height] }
+  const at = (e) => { const b = canvas.getBoundingClientRect(), [s, left, top] = fit(b.width, b.height, H); return [(e.clientX - b.left - left) / s, (e.clientY - b.top - top) / s] }
   const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
 
   // Rounds the corner at `b` on the way from a-b to b-c, in steps of 3 units or less,
@@ -490,7 +549,7 @@
     const dot = $('cursor'), on = e.pointerType === 'mouse' && canDraw()
     dot.hidden = !on
     if (!on) return
-    const b = canvas.getBoundingClientRect(), d = ((tool === 'eraser' ? Math.round(BRUSHES[brush].size * 1.4) * 2 : BRUSHES[brush].size) * b.width) / W
+    const b = canvas.getBoundingClientRect(), d = ((tool === 'eraser' ? Math.round(BRUSHES[brush].size * 1.4) * 2 : BRUSHES[brush].size) * fit(b.width, b.height, H)[0])
     dot.style.cssText = `width:${d}px;height:${d}px;transform:translate(${e.clientX - b.left - d / 2}px,${e.clientY - b.top - d / 2}px);background:${tool === 'eraser' ? '#fff' : color}`
   }
   canvas.addEventListener('pointerleave', () => { $('cursor').hidden = true })
@@ -538,6 +597,7 @@
   function saveName() {
     me.name = $('nameInput').value.trim()
     write('kingDrawName', me.name)
+    savePrefs()
     toggleName(false)
     showPlayers()
     showLive()
@@ -548,10 +608,12 @@
     const how = e.submitter ? e.submitter.id : 'soloBtn', code = $('codeInput').value.trim().toUpperCase()
     menuError('')
     saveName()
-    if (how === 'createBtn') return openRoom({})
+    if (how === 'createBtn') return openRoom({ open: !$('privateRoom').checked })
+    if (e.submitter && e.submitter.dataset.code) return openRoom({ code: e.submitter.dataset.code })
     if (how === 'joinBtn') return /^[2-9A-HJ-NP-Z]{6}$/.test(code) ? openRoom({ code }) : menuError('رمز الغرفة مكوّن من 6 أحرف وأرقام إنجليزية.')
     level = $('startForm').elements.level.value
     write('kingDrawLevel', level)
+    savePrefs()
     $('nameForm').prepend($('who'))
     startSolo()
   }
@@ -576,11 +638,17 @@
 
   // ---- lobby ----
   $('readyBtn').onclick = () => net && net.send({ t: 'ready', ready: $('readyBtn').getAttribute('aria-pressed') !== 'true' })
+  $('botCount').onchange = $('botLevel').onchange = () => net && net.send({ t: 'bots', n: Number($('botCount').value), level: $('botLevel').value })
   $('beginBtn').onclick = () => net && net.send({ t: 'start' })
   $('leaveBtn').onclick = toMenu
   $('roomBtn').onclick = () => show('lobby')
   $('copyBtn').onclick = async () => {
-    try { await navigator.clipboard.writeText($('roomCode').textContent); $('copyBtn').textContent = 'نُسخ الرمز' } catch { $('copyBtn').textContent = 'انسخه يدويًا' }
+    let copied = true
+    try { await navigator.clipboard.writeText($('roomCode').textContent) } catch { // KING GAME's frame blocks the clipboard API
+      getSelection().selectAllChildren($('roomCode'))
+      copied = document.execCommand('copy')
+    }
+    $('copyBtn').textContent = copied ? 'نُسخ الرمز' : 'انسخه يدويًا'
     setTimeout(() => { $('copyBtn').textContent = 'نسخ الرمز' }, 1800)
   }
   const savedRoom = () => { try { return JSON.parse(read('kingDrawRoom') || 'null') } catch { return null } }
@@ -606,6 +674,21 @@
   const openStats = () => { statsBack = ['start', 'lobby', 'results'].filter((id) => !$(id).hidden); toggleName(false); showProgress(); show('stats'); $('statsClose').focus() }
   $('statsBtn').onclick = $('statsBtn2').onclick = openStats
   $('statsClose').onclick = () => show(...statsBack)
+
+  // ---- KING GAME ----
+  // Inside the platform nothing stays on the device, so name and level travel with the account.
+  function savePrefs() { progress.setPrefs({ name: me.name, level }) }
+  function fillPrefs({ name, level: saved }) {
+    if (phase !== 'menu' || $('nameInput').value) return
+    if (typeof name === 'string') $('nameInput').value = name.trim().slice(0, 14)
+    if (LEVEL_NAMES[saved]) $('startForm').elements.level.value = saved
+  }
+  if (window.parent !== window) document.querySelector('.top nav').style.visibility = 'hidden' // the platform has its own menu and blocks these links
+  $('friends').hidden = $('openRooms').hidden = !SERVER
+  if (king) {
+    king.on('pause', () => { if (!net && !pausedAt) { pausedAt = performance.now(); repaint() } })
+    king.on('resume', () => { if (pausedAt) { held += performance.now() - pausedAt; pausedAt = 0; repaint() } })
+  }
 
   // ---- start ----
   $('nameInput').value = read('kingDrawName') || ''

@@ -1,20 +1,23 @@
-// Cloudflare entry: serves the game files and runs each private room in its own Durable Object.
+// Cloudflare entry: serves the game files, runs each room in its own Durable Object and lists the open rooms in one more.
 import { DurableObject } from 'cloudflare:workers'
 import judge from '../js/judge.js'
 import bots from '../js/bots.js'
 import model from '../js/model.js'
-import { Room, RoomError } from './room.mjs'
+import { Room, RoomError, MAX_PLAYERS } from './room.mjs'
 
 const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ' // no 0/O or 1/I
-const MAX_MESSAGE = 120000, MAX_SOCKETS = 24
+const MAX_MESSAGE = 120000, MAX_SOCKETS = 24, NEW_ROOMS_PER_MINUTE = 6 // per address
 const newCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map((b) => ALPHABET[b % 32]).join('')
 const newToken = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('')
 
+const lobby = (env) => env.LOBBY.get(env.LOBBY.idFromName('open'))
+
 export default {
   async fetch(request, env) {
-    const path = new URL(request.url).pathname.match(/^\/rooms\/(new|[2-9A-HJ-NP-Z]{6})$/)
-    if (!path) return new Response('Not found', { status: 404 })
+    const { pathname } = new URL(request.url), path = pathname.match(/^\/rooms\/(new|[2-9A-HJ-NP-Z]{6})$/)
+    if (!path && pathname !== '/lobby') return new Response('Not found', { status: 404 })
     if (request.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 })
+    if (!path) return lobby(env).fetch(request)
     const open = (code, create) => {
       const headers = new Headers(request.headers)
       headers.set('x-room', code)
@@ -22,6 +25,13 @@ export default {
       return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(new Request(request, { headers }))
     }
     if (path[1] !== 'new') return open(path[1], false)
+    if (!await lobby(env).mayOpen(request.headers.get('cf-connecting-ip') || 'local')) {
+      const [client, server] = Object.values(new WebSocketPair())
+      server.accept()
+      server.send(JSON.stringify({ t: 'error', code: 'too_many', fatal: true }))
+      server.close(4000, 'too_many')
+      return new Response(null, { status: 101, webSocket: client })
+    }
     for (let i = 0; i < 5; i++) {
       const res = await open(newCode(), true)
       if (res.status !== 409) return res // 409 = code already in use
@@ -30,13 +40,61 @@ export default {
   },
 }
 
+// The live list of open rooms. Rooms report to it; everyone on the start screen listens.
+export class KingDrawLobby extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env)
+    this.opened = new Map() // address -> times it opened a room; forgetting them on a restart is fine
+    ctx.blockConcurrencyWhile(async () => { this.rooms = await ctx.storage.list() }) // code -> listing
+  }
+
+  view() {
+    const rooms = [...this.rooms].map(([code, r]) => ({ code, ...r })).filter((r) => r.players < MAX_PLAYERS)
+    return JSON.stringify({ t: 'rooms', rooms: rooms.sort((a, b) => a.playing - b.playing || b.players - a.players).slice(0, 30) })
+  }
+
+  // Counted here because Cloudflare's own rate limiter let 30 rooms in 30 s through when measured.
+  mayOpen(address) {
+    const key = address.includes(':') ? address.split(':').slice(0, 4).join(':') : address // one IPv6 home owns a whole /64
+    const now = Date.now(), recent = (this.opened.get(key) || []).filter((t) => t > now - 60000)
+    if (recent.length >= NEW_ROOMS_PER_MINUTE) return false
+    if (this.opened.size > 5000) this.opened.clear()
+    this.opened.set(key, [...recent, now])
+    return true
+  }
+
+  async report(code, listing) {
+    if (JSON.stringify(this.rooms.get(code) || null) === JSON.stringify(listing)) return
+    if (listing) this.rooms.set(code, listing)
+    else this.rooms.delete(code)
+    await (listing ? this.ctx.storage.put(code, listing) : this.ctx.storage.delete(code))
+    const text = this.view()
+    for (const ws of this.ctx.getWebSockets()) try { ws.send(text) } catch { /* closing */ }
+  }
+
+  fetch() {
+    const [client, server] = Object.values(new WebSocketPair())
+    this.ctx.acceptWebSocket(server)
+    server.send(this.view())
+    return new Response(null, { status: 101, webSocket: client })
+  }
+  webSocketMessage() { /* listeners have nothing to say */ }
+  webSocketClose(ws) { ws.close() }
+}
+
 let sharedJudge
 export class KingDrawRoom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env)
     ctx.blockConcurrencyWhile(async () => {
       const saved = await ctx.storage.get('room')
-      if (saved) this.open(saved, Object.fromEntries([...await ctx.storage.list({ prefix: 'ink:' })].map(([k, v]) => [k.slice(4), v])))
+      if (!saved) return
+      this.open(saved, Object.fromEntries([...await ctx.storage.list({ prefix: 'ink:' })].map(([k, v]) => [k.slice(4), v])))
+      // A restart can cut sockets without a close event: a host who is gone must not keep the room.
+      const here = new Set(ctx.getWebSockets().map((ws) => ws.deserializeAttachment()))
+      const gone = this.room.s.players.filter((p) => p.connected && !here.has(p.id))
+      for (const p of gone) this.room.drop(p.id)
+      if (gone.length) await this.save()
     })
   }
 
@@ -56,7 +114,10 @@ export class KingDrawRoom extends DurableObject {
     const [client, server] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(server)
     // Browsers cannot read HTTP errors on a WebSocket, so refusals are sent as messages.
-    if (!create && !this.room) this.refuse(server, 'not_found')
+    if (!create && !this.room) {
+      this.refuse(server, 'not_found')
+      this.tellLobby(new URL(request.url).pathname.slice(-6), null) // in case the list still shows it
+    }
     else if (this.ctx.getWebSockets().length > MAX_SOCKETS) this.refuse(server, 'room_full')
     else if (create) {
       this.open()
@@ -118,8 +179,13 @@ export class KingDrawRoom extends DurableObject {
     await this.save()
   }
 
+  // The game never waits for the list, and a failed report must not break a round.
+  tellLobby(code, listing) { this.ctx.waitUntil(lobby(this.env).report(code, listing).catch((e) => console.error('lobby', e))) }
+
   async save() {
     await this.ctx.storage.put('room', this.room.s)
+    const listing = this.room.listing(), text = JSON.stringify(listing)
+    if (this.room.s.open && text !== this.listed) { this.listed = text; this.tellLobby(this.room.s.code, listing) }
     const at = this.room.nextAt()
     if (at === this.alarmAt) return
     this.alarmAt = at

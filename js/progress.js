@@ -29,13 +29,14 @@
     return other.history.filter((h) => h.at > oldest).reverse().reduce(add, base)
   }
 
-  function createProgress(onChange) {
-    let data
+  function createProgress(onChange, onPrefs) {
+    let data, prefs = null
     try { data = clean(JSON.parse(read(KEY))) } catch { data = clean(null) }
     const embedded = root.parent && root.parent !== root
     const tell = (m) => { if (embedded) root.parent.postMessage({ channel: 'king', ...m }, '*') }
     let synced = false // never overwrite the account copy before it has been read
-    const keep = () => { write(KEY, JSON.stringify(data)); if (synced) tell({ type: 'save', id: 'progress', payload: data }); onChange() }
+    const upload = () => { if (synced) tell({ type: 'save', id: 'progress', payload: { ...data, prefs } }) }
+    const keep = () => { write(KEY, JSON.stringify(data)); upload(); onChange() }
 
     if (embedded) {
       root.addEventListener('message', (e) => {
@@ -43,7 +44,8 @@
         if (e.source !== root.parent || !m || m.channel !== 'king') return
         if (m.type === 'hello') tell({ type: 'load', id: 'progress' })
         if (m.type === 'load:ok' && m.id === 'progress' && !synced) {
-          const saved = clean(m.payload && m.payload.data ? m.payload.data : m.payload)
+          const raw = m.payload && m.payload.data ? m.payload.data : m.payload, saved = clean(raw)
+          if (!prefs && raw && raw.prefs) onPrefs(prefs = raw.prefs)
           synced = true
           // Both copies may hold the same rounds, so take the longer record and add the rounds it lacks.
           const [base, other] = saved.rounds >= data.rounds ? [saved, data] : [data, saved]
@@ -61,8 +63,8 @@
         if (next === data) return
         data = next
         keep()
-        tell({ type: 'gameover', score: round.score })
       },
+      setPrefs(next) { prefs = next; upload() },
     }
   }
 

@@ -1,0 +1,15 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { build } = require('../tools/build-site.js')
+
+test('the KING GAME file stands alone: only the SDK is loaded from outside, and it is under 4 MB', () => {
+  const html = build('https://rooms.example')
+  assert.ok(html.includes('<meta name="king-draw-server" content="https://rooms.example">'))
+  const loads = [...html.matchAll(/<(?:script|img|link)\b[^>]*?\b(?:src|href)="([^"]+)"/g)].map((m) => m[1]).filter((u) => !u.startsWith('data:'))
+  assert.deepEqual(loads, ['https://kinggame.dpdns.org/sdk/king-sdk.js'])
+  assert.ok(!/url\((?!data:)/.test(html))
+  assert.ok(Buffer.byteLength(html) < 4 * 1024 * 1024)
+  const images = JSON.parse(html.match(/window\.KING_ASSETS=(\{.*?\})<\/script>/)[1])
+  for (const name of ['player', 'bot1', 'bot2', 'bot3', 'crown', 'star']) assert.ok(images[name], name)
+  for (const [, code] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Function(code)
+})

@@ -5,13 +5,22 @@ compatibility_date = "2025-09-01"
 # The game itself. Files listed in .assetsignore are not published.
 [assets]
 directory = "."
-run_worker_first = ["/rooms/*"]
+run_worker_first = ["/rooms/*", "/lobby"]
 
 # One Durable Object per private room.
 [[durable_objects.bindings]]
 name = "ROOMS"
 class_name = "KingDrawRoom"
 
+# The list of open rooms.
+[[durable_objects.bindings]]
+name = "LOBBY"
+class_name = "KingDrawLobby"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["KingDrawRoom"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["KingDrawLobby"]
