@@ -1,4 +1,4 @@
-// The list of open rooms on a running server: node tests/lobby.integration.mjs http://127.0.0.1:8799 (opens 7 rooms, so once a minute)
+// The list of open rooms on a running server: node tests/lobby.integration.mjs http://127.0.0.1:8799 (opens several rooms, so once a minute)
 import assert from 'node:assert/strict'
 
 const base = (process.argv[2] || 'http://127.0.0.1:8799').replace(/^http/, 'ws')
@@ -30,6 +30,16 @@ const guest = socket(`/rooms/${code}`, { name: 'Guest' })
 await until('two players listed', () => entry(code).players === 2)
 assert.ok(!entry(secret.code))
 ok('a guest joins from the list; a private room stays out of it')
+
+const rude = socket('/rooms/new', { name: 'fuck', open: true })
+await until('name refused', () => rude.last('error')?.code === 'rude_name')
+const pest = socket(`/rooms/${code}`, { name: 'Pest' })
+const { you } = await until('pest in', () => pest.last('joined'))
+host.send({ t: 'kick', id: you })
+await until('pest out', () => pest.last('error')?.code === 'kicked' && pest.ws.readyState === 3 && entry(code).players === 2)
+const again = socket(`/rooms/${code}`, { name: 'Other' })
+await until('pest stays out', () => again.last('error')?.code === 'kicked')
+ok('rude names are refused; someone sent away is disconnected and cannot return')
 
 host.send({ t: 'start' })
 await until('playing', () => entry(code).playing)

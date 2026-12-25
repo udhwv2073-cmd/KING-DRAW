@@ -5,6 +5,7 @@
   const { createJudge, visibleInk, inkLines } = window.KingJudge
   const { createProgress, read, write } = window.KingProgress
   const { connect, watchRooms, pack, unpack } = window.KingOnline
+  const { play, mute } = window.KingSound
   const judge = createJudge(window.KING_MODEL)
 
   const king = window.KingGame // King SDK; missing when the platform cannot be reached
@@ -21,6 +22,7 @@
   const ERRORS = {
     not_found: 'لا توجد غرفة بهذا الرمز.', room_full: 'الغرفة ممتلئة.', need_players: 'تحتاج المنافسة إلى متنافس آخر: انتظر لاعبًا أو أضف بوتًا.',
     not_ready: 'انتظر حتى يصبح الجميع جاهزين.', not_host: 'المضيف فقط يبدأ الجولة.', replaced: 'فُتحت الغرفة من نافذة أخرى.',
+    kicked: 'أخرجك المضيف من هذه الغرفة.', rude_name: 'هذا الاسم غير مناسب للغرف. اختر اسمًا آخر.',
     too_many: 'فتحت غرفًا كثيرة. انتظر دقيقة ثم حاول مجددًا.', closed: 'أُغلقت الغرفة.', bad_name: 'اكتب اسمك أولًا.', bad_drawing: 'تعذّر إرسال الرسمة.',
   }
   const BANNER = 'من سيحصل على أعلى تقييم؟'
@@ -183,6 +185,7 @@
 
   function beginDrawing() {
     phase = 'drawing'
+    play('go')
     $('count').hidden = true
     if (!net) {
       setWord(bag.pop())
@@ -210,11 +213,13 @@
 
   let ticks = 0
   function tick() {
+    const auto = net && room && room.autoAt ? `تبدأ الجولة تلقائيًا بعد ${Math.max(0, Math.ceil((room.autoAt - clock()) / 1000))} ثانية` : ''
+    for (const n of document.querySelectorAll('.auto')) if (n.textContent !== auto) n.textContent = auto
     if (phase === 'countdown') {
       const left = startAt - clock()
       $('count').hidden = false
       const text = String(Math.max(1, Math.ceil(left / 1000)))
-      if ($('count').textContent !== text) $('count').textContent = text
+      if ($('count').textContent !== text) { $('count').textContent = text; play('count') }
       if (left <= 0 && !net) beginDrawing() // online the server opens the round
       return
     }
@@ -228,7 +233,7 @@
     if (phase !== 'drawing') return
     const left = endAt - clock()
     const text = String(Math.min(ROUND_MS / 1000, Math.max(0, Math.ceil(left / 1000))))
-    if ($('seconds').textContent !== text) $('seconds').textContent = text
+    if ($('seconds').textContent !== text) { $('seconds').textContent = text; if (left > 0 && left <= 5000) play('hurry') }
     $('timer').classList.toggle('hurry', left <= 10000)
     if (left <= 0) return finishDrawing()
     ticks++
@@ -276,6 +281,7 @@
     // Only finished rounds count: the platform keeps the highest number it ever sees.
     const points = me.sum * BONUS[level]
     if (!net && king) matchOver() ? king.gameOver(points) : king.score(points)
+    play((matchOver() && best ? champions[0] === me : mine && mine.rank === 1 && mine.total) ? 'win' : 'end')
     $('count').hidden = true
     $('roundTitle').textContent = `الجولة ${round}${net ? '' : ` من ${ROUNDS}`} · ارسم: ${OBJECTS[word].ar}${matchOver() ? ` · نقاطك في الترتيب: ${points}` : ''}`
     $('winner').textContent = $('banner').textContent = text
@@ -403,8 +409,9 @@
   }
 
   function applyState(st) {
-    const before = room
+    const before = room, people = (s) => s.players.filter((p) => !p.bot).length
     room = st
+    if (before && people(st) > people(before)) play('join')
     const old = new Map(players.filter((p) => p.netId).map((p) => [p.netId, p]))
     players = st.players.map((q, i) => {
       const p = q.id === me.netId ? me : old.get(q.id) || newPlayer({ id: q.id, bot: q.bot, photo: asset(q.bot ? q.id : 'player'), color: q.bot ? q.id : `bot${(i % 3) + 1}` })
@@ -464,6 +471,13 @@
       const li = el('li', p.connected ? '' : 'away'), self = p.id === me.netId
       li.append(img(self ? me.photo : asset(p.bot ? p.id : 'player')), el('b', '', self ? `${p.name} (أنت)` : p.name),
         el('span', `state ${p.connected && (p.ready || p.host || room.open) ? 'ok' : ''}`, !p.connected ? 'غير متصل' : p.bot ? `بوت · ${LEVEL_NAMES[room.level]}` : p.host ? 'المضيف' : room.open ? 'في الغرفة' : p.ready ? 'جاهز' : 'غير جاهز'))
+      if (mine.host && !p.bot && !self) {
+        const kick = el('button', 'kick', 'طرد')
+        kick.type = 'button'
+        kick.setAttribute('aria-label', `طرد ${p.name}`)
+        kick.onclick = () => { if (net && confirm(`طرد ${p.name}؟ لن يستطيع العودة إلى هذه الغرفة.`)) net.send({ t: 'kick', id: p.id }) }
+        li.append(kick)
+      }
       return li
     }))
     const waiting = !room.open && here.some((p) => !p.host && !p.ready)
@@ -591,6 +605,18 @@
   $('newBtn').onclick = () => { bag = []; startSolo() }
   $('menuBtn').onclick = toMenu
 
+  // ---- sound: off when the player or the platform says so ----
+  let quiet = read('kingDrawQuiet') === '1'
+  function setQuiet(on) {
+    quiet = on
+    write('kingDrawQuiet', on ? '1' : '')
+    mute(quiet || !!(king && king.muted))
+    $('soundBtn').setAttribute('aria-pressed', !quiet)
+  }
+  $('soundBtn').onclick = () => { setQuiet(!quiet); savePrefs() }
+  setQuiet(quiet)
+  if (king) for (const event of ['mute', 'connect']) king.on(event, () => setQuiet(quiet))
+
   // ---- menu, name and photo ----
   function toggleName(open) { $('nameForm').hidden = !open; $('profile').setAttribute('aria-expanded', open) }
   $('profile').onclick = () => { toggleName($('nameForm').hidden); $('nameInput').value = me.name; if (!$('nameForm').hidden) $('nameInput').select() }
@@ -677,8 +703,9 @@
 
   // ---- KING GAME ----
   // Inside the platform nothing stays on the device, so name and level travel with the account.
-  function savePrefs() { progress.setPrefs({ name: me.name, level }) }
-  function fillPrefs({ name, level: saved }) {
+  function savePrefs() { progress.setPrefs({ name: me.name, level, quiet }) }
+  function fillPrefs({ name, level: saved, quiet: silent }) {
+    if (silent === true) setQuiet(true)
     if (phase !== 'menu' || $('nameInput').value) return
     if (typeof name === 'string') $('nameInput').value = name.trim().slice(0, 14)
     if (LEVEL_NAMES[saved]) $('startForm').elements.level.value = saved

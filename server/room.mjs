@@ -9,6 +9,7 @@ export const COUNTDOWN_MS = 3500
 export const GRACE_MS = 1500 // final drawings may still be in flight when the clock stops
 export const EMPTY_ROOM_MS = 10 * 60000
 export const MAX_PLAYERS = 8
+export const AUTO_START_MS = 25000 // an open room with two or more people does not wait longer for its host
 export const MAX_BOTS = 3 // an open room starts with all of them, so its host can play at once
 const LEVELS = ['easy', 'medium', 'hard'], BOT_H = 442, BOT_SCORE_GAP_MS = 3000
 const DRAFT_GAP_MS = 900
@@ -31,9 +32,23 @@ export function checkInk(ink) {
   return { h: ink.h, strokes }
 }
 
+// Rude names, in the spelling simplify() produces. PARTS match anywhere, WORDS only as a whole word:
+// they also occur inside decent names and words.
+// shortcut: a short list that creative spelling still gets past, use a moderation service if reports come in.
+const PARTS = /fuck|fuk|bitch|cunt|pusy|whore|slut|porn|ashole|hitler|شرموط|قحب|منيوك|متناك|كسمك|كساختك|طيز|داعش/
+const WORDS = new Set('nazi dick cock shit sex rape anal كس كسي كسك زب زبي زبك نيك انيك نيكني عرص لوطي سكس خرا'.split(' '))
+const LOOKS = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', '@': 'a', $: 's' }
+const simplify = (s) => s.normalize('NFKC').toLowerCase().replace(/[\u064b-\u065f\u0670ـ]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي')
+  .replace(/[013457@$]/g, (c) => LOOKS[c])
+export function isRude(name) {
+  const plain = simplify(name), short = plain.replace(/(.)\1+/gu, '$1'), joined = short.replace(/[^\p{L}]/gu, '')
+  return PARTS.test(joined) || /nig{2,}(er|a)/.test(plain) || [joined, ...short.split(/[^\p{L}]+/u)].some((w) => WORDS.has(w))
+}
+
 export const cleanName = (name) => {
   const s = typeof name === 'string' ? name.replace(/[\p{Cc}\p{Cf}]/gu, '').trim() : ''
   if (!s) throw new RoomError('bad_name')
+  if (isRude(s)) throw new RoomError('rude_name')
   return [...s].slice(0, 14).join('')
 }
 
@@ -52,7 +67,9 @@ export class Room {
   constructor(deps, saved, inks) {
     this.deps = deps
     // open: listed for everyone; undefined until the creator joins.
-    this.s = { open: undefined, bots: [], level: 'medium', botsAt: 0, ...(saved || { code: '', phase: 'lobby', round: 0, word: null, bag: [], startAt: 0, endAt: 0, emptyAt: 0, players: [], results: null }) }
+    // autoAt: when an open room starts by itself (0 = it does not). asleep: nobody drew last round, so stop doing that.
+    // banned: network addresses of people the host sent away; deleted together with the room.
+    this.s = { open: undefined, bots: [], level: 'medium', botsAt: 0, autoAt: 0, asleep: false, banned: [], ...(saved || { code: '', phase: 'lobby', round: 0, word: null, bag: [], startAt: 0, endAt: 0, emptyAt: 0, players: [], results: null }) }
     this.plans = {} // bot id -> planned strokes of the current round
     this.ink = inks || {} // player id -> latest ink of the current round
   }
@@ -61,21 +78,23 @@ export class Room {
   // The first connected player runs the room; it passes on when they drop out.
   host() { return this.s.players.find((p) => p.connected) }
 
-  join({ name, token, open }) {
+  join({ name, token, open, address }) {
     const old = typeof token === 'string' && this.s.players.find((p) => p.token === token)
     if (old) {
       old.connected = true
       this.s.emptyAt = 0
       return this.welcome(old)
     }
+    if (address && this.s.banned.includes(address)) throw new RoomError('kicked')
     name = cleanName(name)
+    this.s.asleep = false
     if (this.s.players.length >= MAX_PLAYERS && this.idle()) this.s.players = this.s.players.filter((p) => p.connected)
     if (this.s.players.length >= MAX_PLAYERS) throw new RoomError('room_full')
     if (this.s.open === undefined) {
       this.s.open = open === true
       if (this.s.open) this.setBots(MAX_BOTS)
     }
-    const p = { id: this.deps.token().slice(0, 8), token: this.deps.token(), name, connected: true, ready: false, playing: false, submitted: false, score: 0, sum: 0, wins: 0, draftAt: 0 }
+    const p = { id: this.deps.token().slice(0, 8), token: this.deps.token(), address, name, connected: true, ready: false, playing: false, submitted: false, score: 0, sum: 0, wins: 0, draftAt: 0 }
     this.s.players.push(p)
     this.s.emptyAt = 0
     return this.welcome(p)
@@ -132,15 +151,25 @@ export class Room {
     if (m.t === 'ready') {
       if (!this.idle()) throw new RoomError('wrong_phase')
       p.ready = !!m.ready
+      this.s.asleep = false
       return this.broadcast()
     }
     if (m.t === 'start') return this.start(p)
+    if (m.t === 'kick') {
+      if (p !== this.host()) throw new RoomError('not_host')
+      const q = this.get(m.id)
+      if (!q || q === p) throw new RoomError('bad_message')
+      if (q.address) this.s.banned = [...this.s.banned, q.address].slice(-50)
+      this.deps.send(q.id, { t: 'error', code: 'kicked', fatal: true })
+      return this.leave(q.id)
+    }
     if (m.t === 'bots') {
       if (!this.idle()) throw new RoomError('wrong_phase')
       if (p !== this.host()) throw new RoomError('not_host')
       if (!Number.isInteger(m.n) || m.n < 0 || m.n > MAX_BOTS || !LEVELS.includes(m.level)) throw new RoomError('bad_message')
       this.setBots(m.n)
       this.s.level = m.level
+      this.s.asleep = false
       return this.broadcast()
     }
     if (m.t === 'draft' || m.t === 'submit') return this.receive(p, m)
@@ -154,7 +183,11 @@ export class Room {
     if (here.length + this.s.bots.length < 2) throw new RoomError('need_players')
     // One idle stranger must not hold up an open room.
     if (!this.s.open && here.some((q) => q !== p && !q.ready)) throw new RoomError('not_ready')
-    const { s } = this
+    this.begin()
+  }
+
+  begin() {
+    const { s } = this, here = s.players.filter((q) => q.connected)
     if (!s.bag.length) s.bag = this.deps.words.map((w) => [this.deps.random(), w]).sort((a, b) => a[0] - b[0]).map((x) => x[1])
     s.word = s.bag.pop()
     s.round++
@@ -207,6 +240,7 @@ export class Room {
   finish() {
     const { s } = this, people = s.players.filter((p) => p.playing)
     // Bots always hand in their complete drawing, or handing in a scribble early would beat them.
+    s.asleep = !people.some((p) => this.ink[p.id] && this.ink[p.id].strokes.length)
     const racing = people.length ? [...people, ...s.bots.filter((b) => b.playing)] : []
     const results = racing.map((p) => {
       const ink = p.seed === undefined ? this.ink[p.id] || { h: 442, strokes: [] } : this.botInk(p, ROUND_MS)
@@ -229,10 +263,10 @@ export class Room {
 
   // When the platform should call tick() next (0 = no timer).
   nextAt() {
-    const { phase, startAt, endAt, emptyAt } = this.s
+    const { phase, startAt, endAt, emptyAt, autoAt } = this.s
     if (phase === 'countdown') return startAt
     if (phase === 'drawing') return endAt + GRACE_MS
-    return emptyAt
+    return emptyAt || autoAt
   }
 
   // Returns true when the room is over and can be deleted.
@@ -240,13 +274,14 @@ export class Room {
     const now = this.deps.now(), { s } = this
     if (s.phase === 'countdown' && now >= s.startAt) { s.phase = 'drawing'; this.broadcast() }
     if (s.phase === 'drawing' && now >= s.endAt + GRACE_MS) this.finish()
+    if (this.idle() && s.autoAt && now >= s.autoAt) this.begin()
     return this.idle() && !this.host() && s.emptyAt > 0 && now >= s.emptyAt
   }
 
   view() {
     const { s } = this, host = this.host()
     return {
-      t: 'state', now: this.deps.now(), code: s.code, open: !!s.open, level: s.level, phase: s.phase, round: s.round, startAt: s.startAt, endAt: s.endAt,
+      t: 'state', now: this.deps.now(), code: s.code, open: !!s.open, level: s.level, phase: s.phase, round: s.round, startAt: s.startAt, endAt: s.endAt, autoAt: s.autoAt,
       word: s.phase === 'drawing' || s.phase === 'results' ? s.word : null, // no early look during the countdown
       players: [
         ...s.players.map(({ id, name, connected, ready, playing, submitted, score, sum, wins }) => ({ id, name, connected, ready, playing, submitted, score, sum, wins, host: !!host && host.id === id })),
@@ -257,5 +292,9 @@ export class Room {
   }
 
   toAll(m) { for (const p of this.s.players) if (p.connected) this.deps.send(p.id, m) }
-  broadcast() { this.toAll(this.view()) }
+  broadcast() {
+    const { s } = this, wanted = s.open && this.idle() && !s.asleep && s.players.filter((p) => p.connected).length > 1
+    s.autoAt = wanted ? s.autoAt || this.deps.now() + AUTO_START_MS : 0
+    this.toAll(this.view())
+  }
 }

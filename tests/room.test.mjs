@@ -5,7 +5,7 @@ import judge from '../js/judge.js'
 import model from '../js/model.js'
 import bots from '../js/bots.js'
 import online from '../js/online.js'
-import { Room, checkInk, cleanName, ROUND_MS, COUNTDOWN_MS, GRACE_MS, EMPTY_ROOM_MS, MAX_PLAYERS } from '../server/room.mjs'
+import { Room, checkInk, cleanName, isRude, AUTO_START_MS, ROUND_MS, COUNTDOWN_MS, GRACE_MS, EMPTY_ROOM_MS, MAX_PLAYERS } from '../server/room.mjs'
 
 const theJudge = judge.createJudge(model)
 function setup(names = ['A', 'B']) {
@@ -222,4 +222,43 @@ test('a bot keeps its drawing when the room is reloaded, and rooms saved by the 
   assert.deepEqual(again.botInk(b, 20000), t.room.botInk(b, 20000))
   const { bots: _, level, open, botsAt, ...old } = JSON.parse(JSON.stringify(setup().room.s))
   assert.deepEqual(new Room(t.deps, old).view().players.length, 2)
+})
+
+test('rude names are refused in common disguises, decent names that contain the same letters are not', () => {
+  for (const n of ['fuck', 'F.U.C.K', 'fuuuck', 'sh1t', 'كـس', 'ك س', 'شَرموطة', 'nigger', 'Mr Dick']) assert.ok(isRude(n), n)
+  for (const n of ['راشد', 'كسرى', 'مكسيم', 'زبيدة', 'نيكول', 'Nazir', 'Nigeria', 'Hassan', 'Cassie', 'Sussex', 'عبدالرحمن', 'Ali 2010', '7amad']) assert.ok(!isRude(n), n)
+  fails('rude_name', () => openRoom('fuck'))
+})
+
+test('only the host sends people away, and they cannot come back from the same address', () => {
+  const t = openRoom()
+  const guest = t.room.join({ name: 'G', address: '1.2.3.4' }), other = t.room.join({ name: 'O', address: '5.6.7.8' })
+  fails('not_host', () => t.room.message(guest.id, { t: 'kick', id: other.id }))
+  for (const id of [t.p[0].id, 'bot1', 'nobody']) fails('bad_message', () => t.room.message(t.p[0].id, { t: 'kick', id }))
+  t.room.message(t.p[0].id, { t: 'kick', id: guest.id })
+  assert.deepEqual(t.last(guest, 'error'), { t: 'error', code: 'kicked', fatal: true })
+  assert.ok(!t.room.get(guest.id))
+  fails('kicked', () => t.room.join({ name: 'G2', address: '1.2.3.4' }))
+  fails('kicked', () => t.room.join({ name: 'G', token: guest.token, address: '1.2.3.4' }))
+  t.room.join({ name: 'friend', address: '9.9.9.9' })
+  assert.ok(!JSON.stringify(t.last(other)).includes('5.6.7.8'), 'addresses must stay on the server')
+})
+
+test('an open room with company starts by itself, and stops doing so once nobody draws', () => {
+  const t = openRoom()
+  assert.equal(t.room.nextAt(), 0) // a lone host decides alone
+  const guest = t.room.join({ name: 'G' })
+  assert.equal(t.last(guest).autoAt, t.now + AUTO_START_MS)
+  t.now += AUTO_START_MS - 1; t.room.tick(); assert.equal(t.room.s.phase, 'lobby')
+  t.now = t.room.nextAt(); t.room.tick(); assert.equal(t.room.s.phase, 'countdown')
+  const finish = () => { while (t.room.s.phase !== 'results') { t.now = t.room.nextAt(); t.room.tick() } }
+  t.now = t.room.nextAt(); t.room.tick()
+  t.room.message(guest.id, { t: 'draft', round: 1, ink: drawing(t.room.s.word) })
+  finish()
+  assert.equal(t.room.nextAt(), t.now + AUTO_START_MS)
+  t.now = t.room.nextAt(); t.room.tick(); finish() // this time nobody draws
+  assert.equal(t.room.nextAt(), 0)
+  t.room.join({ name: 'new' })
+  assert.ok(t.room.nextAt() > 0)
+  assert.equal(setup(['A', 'B']).room.nextAt(), 0) // private rooms wait for their host
 })

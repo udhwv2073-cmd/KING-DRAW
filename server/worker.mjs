@@ -10,6 +10,11 @@ const MAX_MESSAGE = 120000, MAX_SOCKETS = 24, NEW_ROOMS_PER_MINUTE = 6 // per ad
 const newCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map((b) => ALPHABET[b % 32]).join('')
 const newToken = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('')
 
+// Who is on the other end, as far as the network tells: one IPv6 home owns a whole /64.
+const network = (request) => {
+  const address = request.headers.get('cf-connecting-ip') || 'local'
+  return address.includes(':') ? address.split(':').slice(0, 4).join(':') : address
+}
 const lobby = (env) => env.LOBBY.get(env.LOBBY.idFromName('open'))
 
 export default {
@@ -25,7 +30,7 @@ export default {
       return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(new Request(request, { headers }))
     }
     if (path[1] !== 'new') return open(path[1], false)
-    if (!await lobby(env).mayOpen(request.headers.get('cf-connecting-ip') || 'local')) {
+    if (!await lobby(env).mayOpen(network(request))) {
       const [client, server] = Object.values(new WebSocketPair())
       server.accept()
       server.send(JSON.stringify({ t: 'error', code: 'too_many', fatal: true }))
@@ -54,8 +59,7 @@ export class KingDrawLobby extends DurableObject {
   }
 
   // Counted here because Cloudflare's own rate limiter let 30 rooms in 30 s through when measured.
-  mayOpen(address) {
-    const key = address.includes(':') ? address.split(':').slice(0, 4).join(':') : address // one IPv6 home owns a whole /64
+  mayOpen(key) {
     const now = Date.now(), recent = (this.opened.get(key) || []).filter((t) => t > now - 60000)
     if (recent.length >= NEW_ROOMS_PER_MINUTE) return false
     if (this.opened.size > 5000) this.opened.clear()
@@ -112,7 +116,7 @@ export class KingDrawRoom extends DurableObject {
     const create = !!request.headers.get('x-create')
     if (create && this.room) return new Response('Code in use', { status: 409 })
     const [client, server] = Object.values(new WebSocketPair())
-    this.ctx.acceptWebSocket(server)
+    this.ctx.acceptWebSocket(server, [network(request)])
     // Browsers cannot read HTTP errors on a WebSocket, so refusals are sent as messages.
     if (!create && !this.room) {
       this.refuse(server, 'not_found')
@@ -145,12 +149,12 @@ export class KingDrawRoom extends DurableObject {
         // The id must be on the socket before join() sends the welcome.
         const send = this.room.deps.send
         this.room.deps.send = (to, msg) => { if (msg.t === 'joined') ws.serializeAttachment(id = to); send(to, msg) }
-        try { this.room.join(m) } finally { this.room.deps.send = send }
+        try { this.room.join({ ...m, address: this.ctx.getTags(ws)[0] }) } finally { this.room.deps.send = send }
       }
       if (m.t === 'ping') return
       if (m.t === 'leave') { ws.serializeAttachment(null); ws.close(1000, 'left') }
+      if (m.t === 'kick') for (const other of this.ctx.getWebSockets()) if (other.deserializeAttachment() === m.id) { other.serializeAttachment(null); other.close(4000, 'kicked') }
       if (m.t === 'draft' || m.t === 'submit') { const ink = this.room.ink[id]; if (ink) await this.ctx.storage.put('ink:' + id, ink) }
-      if (m.t === 'start') await this.ctx.storage.delete([...await this.ctx.storage.list({ prefix: 'ink:' })].map(([k]) => k).slice(0, 128))
       await this.save()
     } catch (e) {
       if (!(e instanceof RoomError)) throw e
@@ -184,6 +188,11 @@ export class KingDrawRoom extends DurableObject {
 
   async save() {
     await this.ctx.storage.put('room', this.room.s)
+    // A round can also begin by itself, so the old drawings are cleared here and not on a message.
+    if (this.room.s.phase === 'countdown' && this.cleared !== this.room.s.round) {
+      this.cleared = this.room.s.round
+      await this.ctx.storage.delete([...await this.ctx.storage.list({ prefix: 'ink:' })].map(([k]) => k).slice(0, 128))
+    }
     const listing = this.room.listing(), text = JSON.stringify(listing)
     if (this.room.s.open && text !== this.listed) { this.listed = text; this.tellLobby(this.room.s.code, listing) }
     const at = this.room.nextAt()

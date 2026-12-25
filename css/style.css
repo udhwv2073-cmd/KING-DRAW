@@ -30,6 +30,9 @@ nav svg { fill: currentColor; }
 .profile { display: flex; align-items: center; gap: 1.3rem; height: 6rem; padding: 0 2rem 0 0; border-radius: 3rem; background: #050d30; }
 .profile img { height: 6.8rem; border-radius: 50%; border: .3rem solid #fff; }
 .profile svg { width: 2rem; }
+.sound { display: grid; place-items: center; width: 6rem; height: 6rem; margin-right: 1.6rem; border-radius: 50%; background: #050d30; }
+.sound svg { width: 3.4rem; }
+.sound[aria-pressed=true] .off, .sound[aria-pressed=false] .on { display: none; }
 .name-form { position: absolute; top: 9rem; right: max(1.8rem, (100vw - 163.6rem) / 2); display: grid; gap: 1rem; width: 28rem; padding: 2rem; border-radius: 2rem; background: #0a1a56; border: .2rem solid #3f8cff; }
 .name-form input { width: 100%; padding: 1rem; border-radius: 1rem; border: 0; background: #fff; color: #06123f; }
 .name-form button { padding: 1rem; border-radius: 1rem; background: #1469ff; }
@@ -164,6 +167,9 @@ legend { padding: 0 1rem; margin: 0 auto; color: #ffd21f; font-size: 2.4rem; }
 .state { font-size: 1.8rem; padding: .4rem 1.2rem .1rem; border-radius: 2rem; background: #46507a; white-space: nowrap; }
 .state.ok { background: #12a51c; }
 #lobbyHint { margin: 2rem 0; }
+.auto { color: #ffd21f; margin-bottom: 1.6rem; }
+.auto:empty { display: none; }
+.kick { padding: .8rem 1.4rem .5rem; border-radius: 1.2rem; background: #b3120c; font-size: 1.9rem; }
 .stats { width: min(90rem, 100%); }
 #totals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.2rem; margin: 1.6rem 0; }
 #totals div { padding: 1.6rem 1rem 1rem; border-radius: 1.6rem; background: #081650; }
